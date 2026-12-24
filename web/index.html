@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Galatea Studio · 伽拉忒亚角色工坊</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+          <rect width="40" height="40" rx="11" fill="#1d3630" />
+          <path
+            d="M20 5.5Q22 18 33.5 19.5Q22 21.5 20 34.5Q18 21.5 6.5 19.5Q18 18 20 5.5Z"
+            fill="#d4f294"
+          />
+          <circle cx="29.5" cy="9.5" r="2.2" fill="#d4f294" />
+        </svg>
+        <strong>Galatea</strong>
+        <span>伽拉忒亚 · 2.5D 角色工坊</span>
+      </div>
+      <button type="button" class="connection" id="checkLink" title="点击重新检测本机 Codex 登录状态">
+        <i></i><span id="link">检测本机 Codex…</span>
+      </button>
+    </header>
+
+    <main>
+      <aside>
+        <h1>角色设定</h1>
+        <form id="form">
+          <div class="target-switch" role="group" aria-label="创作对象">
+            <button type="button" data-target="body" class="active">
+              <strong>全身素体</strong>
+              <small>白模 → 肌肤 → 肌肉</small>
+            </button>
+            <button type="button" data-target="head">
+              <strong>头部特写</strong>
+              <small>骨相 → 肌肤 → 瞳 → 眉睫</small>
+            </button>
+          </div>
+          <input type="hidden" id="target" value="body" />
+
+          <div id="presets" aria-label="预设角色"></div>
+
+          <label for="name">角色名</label>
+          <input id="name" maxlength="42" required placeholder="输入角色名称…" />
+
+          <label for="brief">
+            美术与体态描述
+            <small id="count">0 / 2200</small>
+          </label>
+          <textarea
+            id="brief"
+            rows="8"
+            maxlength="2200"
+            required
+            placeholder="描述头身比、头型骨相、眼型五官、肤色气质与肌肉体态量级…"
+          ></textarea>
+          <div class="anchors" id="anchors" aria-label="差异化骨相与体态速填"></div>
+
+          <label for="mode">生成方式</label>
+          <select id="mode">
+            <option value="full">渐进精修 · 分阶段锁定骨相</option>
+            <option value="direct">快速成稿 · 一步到位</option>
+            <option value="expression">保留人物 · 仅换神态</option>
+          </select>
+
+          <div id="source" hidden>
+            <label for="parent">原角色定稿</label>
+            <select id="parent"></select>
+          </div>
+
+          <details id="settings">
+            <summary>自动审图与返修门槛</summary>
+            <div class="limits">
+              <label for="threshold">
+                目标分数
+                <input
+                  type="number"
+                  id="threshold"
+                  value="90"
+                  min="75"
+                  max="98"
+                  required
+                />
+              </label>
+              <label for="retries">
+                返修预算
+                <input
+                  type="number"
+                  id="retries"
+                  value="2"
+                  min="0"
+                  max="5"
+                  required
+                />
+              </label>
+            </div>
+            <small>
+              首阶段将额外严审骨相与体型辨识度，防止退化为同款娃娃脸；返修耗尽时可人工精修或直接指定候选稿。
+            </small>
+          </details>
+
+          <button class="go" id="go" type="submit" disabled>
+            <span>开始生成</span>
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <path
+                d="M5 15L15 5M15 5H7.5M15 5V12.5"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </form>
+        <small id="hint"></small>
+      </aside>
+
+      <section class="work">
+        <div class="top">
+          <div class="heading-group">
+            <div class="title-row">
+              <h2 id="title">原型参考</h2>
+              <span class="pill" id="badgeTarget">全身素体</span>
+              <span class="pill subtle" id="badgeMode">三阶段</span>
+              <span class="pill status" id="badgeStatus">参考预览</span>
+            </div>
+          </div>
+          <div class="actions">
+            <button type="button" id="compareBtn" hidden title="按住或点击对比上一阶段底图">
+              对比底图
+            </button>
+            <button type="button" id="rulerBtn" title="显示/隐藏三视图水平正交对齐标尺">
+              对齐标尺
+            </button>
+            <button type="button" id="control" hidden></button>
+            <button type="button" id="openRefine" hidden>定向精修</button>
+            <button type="button" id="reuse" hidden>载入设定</button>
+            <a id="slices" hidden download>三视切片</a>
+            <a id="download" download>
+              <span>保存原图</span>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M8 2.5V10.5M8 10.5L4.75 7.25M8 10.5L11.25 7.25M3 13.25H13"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </a>
+            <button type="button" id="removeRun" class="danger-ghost" hidden title="删除此条记录">
+              删除
+            </button>
+          </div>
+        </div>
+
+        <div class="viewport-wrap" id="viewportWrap" data-target="body">
+          <button type="button" id="view" title="点击放大查看原图">
+            <img id="pic" src="/image/sample/body/2" alt="角色三视图" />
+            <span id="compareTag" hidden>当前显示：底图基准</span>
+            <span id="zoom" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path
+                  d="M10 2.5H13.5V6M6 13.5H2.5V10M13.5 2.5L9.5 6.5M2.5 13.5L6.5 9.5"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </span>
+          </button>
+          <div class="rulers" id="rulers" hidden aria-hidden="true"></div>
+        </div>
+
+        <div class="timeline" id="timeline" role="tablist" aria-label="制作阶段"></div>
+
+        <div id="refinePanel" class="refine-box" hidden>
+          <label for="refineInput" id="refineLabel">输入本阶段微调指令（将在当前底图上原位精修）</label>
+          <div class="refine-row">
+            <input
+              id="refineInput"
+              maxlength="900"
+              placeholder="例如：加强锁骨窝与腹外斜肌马甲线转折；或去掉正侧面鼻梁外的远眼睫毛…"
+            />
+            <button type="button" class="primary-sm" id="submitRefine">执行精修</button>
+            <button type="button" id="cancelRefine">取消</button>
+          </div>
+        </div>
+
+        <div id="review" aria-live="polite"></div>
+
+        <div class="bar">
+          <h3>创作记录</h3>
+          <div class="bar-actions">
+            <button type="button" id="demo" disabled>一键生成三位预设</button>
+            <button type="button" id="sample">查看阶段样板</button>
+          </div>
+        </div>
+        <div id="history"></div>
+      </section>
+    </main>
+
+    <dialog id="lightbox">
+      <div class="dialog-bar">
+        <span id="dialogCaption"></span>
+        <div>
+          <button type="button" id="dialogRuler">对齐标尺</button>
+          <button type="button" id="close">
+            <span>关闭</span>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M4 4L12 12M12 4L4 12"
+                stroke="currentColor"
+                stroke-width="1.65"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="dialog-stage">
+        <img id="big" alt="三视图原图" />
+        <div class="rulers" id="bigRulers" hidden aria-hidden="true"></div>
+      </div>
+    </dialog>
+
+    <div id="toast" role="alert" hidden></div>
+  </body>
+</html>

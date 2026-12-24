@@ -1,0 +1,13 @@
+[project]
+name = "galatea-studio"
+version = "1.0.0"
+description = "Progressive 2.5D/3D anime character turnaround studio (Clay -> Skin -> Muscle) powered by LangGraph & Codex ACP"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "langgraph>=1.0,<2",
+  "fastapi>=0.115,<1",
+  "uvicorn>=0.30,<1",
+  "pillow>=11,<14",
+]
