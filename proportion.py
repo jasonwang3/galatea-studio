@@ -1,99 +1,141 @@
-"""Multi-dimensional decoupled 9-head glamour anime aesthetic analyzer & PCHIP proportion calibrator."""
+"""Geometry tools: silhouette measurement, measurement grid overlay and PCHIP proportion calibration."""
 
 import io
-import json
 import math
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent
-AESTHETICS = json.loads((ROOT / "aesthetics.json").read_text())
+MIN_MEASURE_WIDTH = 600
 
 
-def analyze_aesthetics(brief: str, target: str = "body") -> dict:
-    """Map free-form character brief onto continuous multi-dimensional 9-head anime aesthetic parameters."""
-    b = brief.lower()
-    archs = AESTHETICS["archetypes"]
+def silhouette(im: Image.Image, work_width: int = 640):
+    """Foreground mask of a light-studio turnaround (handles white clay on light gray backgrounds).
 
-    is_male = any(k in b for k in ("男", "少年", "青年男", "俊朗", "硬汉", "男剑"))
-    if is_male:
-        profile = dict(archs["male_bishounen"], key="male_bishounen", is_male=True)
-    else:
-        # Compute continuous maturity & athleticism scores rather than brittle single-keyword bucket
-        mature_hits = sum(
-            k in b
-            for k in ("御姐", "30 岁", "30岁", "29", "28", "冷冽", "清冷", "冷艳", "学者", "丹凤", "高冷", "成熟")
+    Pixels count as figure when they differ from the corner background color, or are warmer than it
+    (clay and skin are warm, the studio backdrop is neutral). Background is then flood-filled from the
+    border so enclosed low-contrast areas (gray shorts, highlights) stay inside the figure.
+    Returns (mask, scale) where mask is mode "L" (255 = figure) at reduced resolution.
+    """
+    w, h = im.size
+    scale = min(1.0, work_width / w)
+    sm = im.convert("RGB").resize((max(1, int(w * scale)), max(1, int(h * scale))), Image.Resampling.BOX)
+    sm = sm.filter(ImageFilter.GaussianBlur(0.8))
+    sw, sh = sm.size
+    px = sm.load()
+    corners = [px[2, 2], px[sw - 3, 2], px[2, sh - 3], px[sw - 3, sh - 3]]
+    bg = tuple(sum(c[k] for c in corners) / 4 for k in range(3))
+    warm_bg = bg[0] - bg[2]
+    mask = Image.new("L", (sw, sh), 0)
+    mp = mask.load()
+    for y in range(sh):
+        for x in range(sw):
+            r, g, b = px[x, y]
+            if abs(r - bg[0]) + abs(g - bg[1]) + abs(b - bg[2]) > 22 or (r - b) - warm_bg >= 4:
+                mp[x, y] = 255
+    mask = mask.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
+    for seed in ((0, 0), (sw - 1, 0), (0, sh - 1), (sw - 1, sh - 1)):
+        if mask.getpixel(seed) == 0:
+            ImageDraw.floodfill(mask, seed, 128)
+    return mask.point(lambda v: 0 if v == 128 else 255), scale
+
+
+def measure_sheet(png_bytes: bytes):
+    """Objective layout facts for a 3-view sheet: per-view top/bottom, alignment and edge contact.
+
+    Returns None for images too small to measure (e.g. synthetic test images).
+    """
+    with Image.open(io.BytesIO(png_bytes)) as raw:
+        w, h = raw.size
+        if w < MIN_MEASURE_WIDTH:
+            return None
+        mask, scale = silhouette(raw)
+    mw, mh = mask.size
+    mp = mask.load()
+    col = [sum(1 for y in range(0, mh, 2) if mp[x, y]) for x in range(mw)]
+
+    def valley(cx):
+        span = int(mw * 0.1)
+        return min(range(max(1, cx - span), min(mw - 1, cx + span)), key=lambda x: (col[x], abs(x - cx)))
+
+    cuts = [0, valley(mw // 3), valley(2 * mw // 3), mw]
+    views = []
+    for x0, x1 in zip(cuts, cuts[1:]):
+        rows = [y for y in range(mh) if sum(1 for x in range(x0, x1) if mp[x, y]) >= 2]
+        if not rows:
+            return None
+        views.append({"top": int(rows[0] / scale), "bottom": int(rows[-1] / scale)})
+    tops = [v["top"] for v in views]
+    bots = [v["bottom"] for v in views]
+    fig_h = max(1, sum(b - t for t, b in zip(tops, bots)) / 3)
+    edge = min(tops) <= 3 or max(bots) >= h - 4 or col[0] > 0 or col[-1] > 0
+    return {
+        "size": [w, h],
+        "views": views,
+        "top": min(tops),
+        "bottom": max(bots),
+        "align_top_pct": round((max(tops) - min(tops)) / fig_h * 100, 1),
+        "align_bottom_pct": round((max(bots) - min(bots)) / fig_h * 100, 1),
+        "height_pct": round(fig_h / h * 100, 1),
+        "touches_edge": bool(edge),
+        "views_separated": all(col[c] <= 1 for c in cuts[1:3]),
+    }
+
+
+def layout_issues(m) -> list:
+    """Code-detected layout problems that should block a candidate from passing."""
+    if not m:
+        return []
+    issues = []
+    worst = max(m["align_top_pct"], m["align_bottom_pct"])
+    if worst > 3.0:
+        issues.append(
+            f"测量工具：三个视角的头顶/脚底没有水平对齐（头顶相差 {m['align_top_pct']}%，脚底相差 {m['align_bottom_pct']}%），三视图必须等高并排。"
         )
-        athletic_hits = sum(
-            k in b
-            for k in ("25 岁", "25岁", "24", "26", "阳光", "帆板", "运动", "健美", "马甲线", "小麦", "蜜糖", "热情", "猫系")
-        )
-        youth_hits = sum(
-            k in b
-            for k in ("18 岁", "18岁", "19", "少女", "甜", "灵气", "圆眼", "雀斑", "清纯", "可爱", "花匠")
-        )
+    if m["touches_edge"]:
+        issues.append("测量工具：人物贴到了画面边缘（头顶、脚底或手指可能被裁切），四周需要留出均匀空白。")
+    if not m["views_separated"]:
+        issues.append("测量工具：三个视角之间没有空隙（人物互相重叠），三视图必须分开并排。")
+    return issues
 
-        if mature_hits > max(athletic_hits, youth_hits):
-            base = archs["mature_glamour"]
-            key = "mature_glamour"
-        elif athletic_hits >= youth_hits and athletic_hits > 0:
-            base = archs["athletic_glamour"]
-            key = "athletic_glamour"
-        elif youth_hits > 0:
-            base = archs["youth_glamour"]
-            key = "youth_glamour"
+
+def _font(size):
+    for path in ("/System/Library/Fonts/Helvetica.ttc", "/System/Library/Fonts/PingFang.ttc", "DejaVuSans.ttf"):
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def draw_grid(png_bytes: bytes, m: dict) -> bytes:
+    """Overlay percent-of-height lines between the measured head top and foot bottom (JPEG)."""
+    with Image.open(io.BytesIO(png_bytes)) as raw:
+        im = raw.convert("RGB")
+    w, h = im.size
+    over = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(over)
+    font = _font(max(12, h // 60))
+    top, bot = m["top"], m["bottom"]
+    for pct in range(0, 101, 5):
+        y = round(top + (bot - top) * pct / 100)
+        if pct in (0, 100):
+            color, width = (20, 150, 70, 230), 2
+        elif pct % 10 == 0:
+            color, width = (210, 40, 60, 170), 1
         else:
-            # Default balanced 9-head glamour heroine (H1.5)
-            base = archs["athletic_glamour"]
-            key = "athletic_glamour"
-
-        profile = dict(base, key=key, is_male=False)
-
-        # Fine-grained overrides from explicit eye/face cues in brief
-        if any(k in b for k in ("丹凤", "细长", "狭长", "凤眼")):
-            profile["eye_aspect"] = archs["mature_glamour"]["eye_aspect"]
-        elif any(k in b for k in ("圆眼", "大圆", "大杏圆")):
-            profile["eye_aspect"] = archs["youth_glamour"]["eye_aspect"]
-        elif any(k in b for k in ("猫系", "上扬", "上挑", "杏眼")):
-            profile["eye_aspect"] = archs["athletic_glamour"]["eye_aspect"]
-
-    return profile
-
-
-def format_aesthetic_directive(brief: str, target: str = "body") -> str:
-    """Build concrete, non-Western, decoupled 9-head glamour anime proportion instructions."""
-    p = analyze_aesthetics(brief, target)
-    f = AESTHETICS["style_foundation"]
-
-    facial = (
-        f"【东亚二次元高颜值头骨与五官向量（{p['label']}）】"
-        f"1) 质感：{f['rendering']}"
-        f"2) 脸型与三庭：{p['face_taper']}；眼心水平线位于整头高约 {p['eye_vertical_pct']}%（中线略偏下以压缩中下庭，严禁中庭过长变欧美脸）；"
-        f"3) 眼型：{p['eye_aspect']}；"
-        f"4) 减法铁律：浅眼窝饱满通透（禁欧美高眉骨深陷黑眼窝），极简挺秀小瑶鼻（抹除鼻翼沟），全脸零法令纹（笑时也绝不画鼻唇沟或写实牙龈），禁止方下巴或宽腮帮。"
-    )
-    if target != "body":
-        return facial
-
-    if p["is_male"]:
-        body = (
-            f"【九头身清隽修长男性骨架向量】"
-            f"裸颅高约占全身 {p['bare_head_frac']*100:.1f}%，宽肩约为头宽的 {p['head_to_shoulder']:.2f} 倍，窄腰长腿（下半身腿长占全身 {p['leg_ratio']*100:.0f}%）；"
-            f"{p['bust_level']}；{p['muscle_grade']}。"
-        )
-    else:
-        gain_pct = round((p["bare_head_frac"] / (1.0 / 9.0) - 1.0) * 100)
-        body = (
-            f"【解耦九头身纤细丰胸翘臀美学向量（身体 9 头身修长曲线 × 裸颅 +{gain_pct}% 黄金头肩比）】"
-            f"1) 头肩黄金解耦：身体严格执行 9 头身超模纤细高腰大长腿比例，同时裸颅（因无发包）保持占全身高约 {p['bare_head_frac']*100:.1f}%，"
-            f"肩宽窄巧仅约为头宽的 {p['head_to_shoulder']:.2f} 倍（头不显针尖小，肩不显宽壮）；天鹅细长颈，大臂小臂与手腕极度纤细修长；"
-            f"2) 丰胸 · 极细蜂腰 · 高翘蜜桃臀 S-Line：{p['bust_level']}；高腰最细处位于全身 66% 高度且正面极细收束（腰臀比 WHR ≈ {p['whr']:.2f}）；"
-            f"{p['glute_level']}（90度正侧面双臂须向后微展约20度避开躯干，100% 完整展露高挺丰胸→极细蜂腰→高翘圆臀的 S 曲线）；"
-            f"3) {p['leg_ratio']*100:.0f}% 超长纤细仙女漫画腿：绝对禁止矮粗短腿！单侧大腿根圆润微肉但宽度小于头宽（严禁大腿外侧肌肉外翻鼓包），膝盖小巧纤细，小腿极修长纤细（长于大腿、无粗壮结块小腿肚），脚踝极细且跟腱踝骨清晰；"
-            f"4) 二次元流线肌肉张力：{p['muscle_grade']}。"
-        )
-    return facial + "\n" + body
+            color, width = (210, 40, 60, 80), 1
+        d.line([(0, y), (w, y)], fill=color, width=width)
+        if pct % 10 == 0:
+            d.text((6, y - font.size - 1), str(pct), fill=(170, 20, 40, 255), font=font)
+    out = Image.alpha_composite(im.convert("RGBA"), over).convert("RGB")
+    buf = io.BytesIO()
+    out.save(buf, format="JPEG", quality=88)
+    return buf.getvalue()
 
 
 def _pchip(x_nodes, y_nodes, xq):
@@ -126,7 +168,7 @@ def _pchip(x_nodes, y_nodes, xq):
     return y_nodes[-1]
 
 
-def calibrate_body_clay(png_bytes: bytes, brief: str) -> bytes:
+def calibrate_body_clay(png_bytes: bytes, prof: dict) -> bytes:
     """
     Gently calibrate Stage 0 full-body white models onto the decoupled 9-head glamour curve:
     - Enforces long 60% slender leg-to-torso vertical distribution (fixing diffusion 7.2-head stocky prior)
@@ -140,7 +182,6 @@ def calibrate_body_clay(png_bytes: bytes, brief: str) -> bytes:
             return png_bytes
         im = raw_im.convert("RGB")
 
-    spec = analyze_aesthetics(brief, "body")
     px = im.load()
     corners = [px[6, 6], px[w - 7, 6], px[6, h - 7], px[w - 7, h - 7]]
     bg = tuple(sum(c[ch] for c in corners) // 4 for ch in range(3))
@@ -214,10 +255,10 @@ def calibrate_body_clay(png_bytes: bytes, brief: str) -> bytes:
     neck_y, _ = min(neck_rows, key=lambda t: t[1])
     chin_y = min(top_y + int(orig_h * 0.175), max(top_y + int(orig_h * 0.095), neck_y - 2))
     u_chin_orig = (chin_y - top_y) / orig_h
-    u_chin_targ = spec["bare_head_frac"]
+    u_chin_targ = prof["bare_head_frac"]
 
     u_orig = [0.0, u_chin_orig, u_chin_orig + 0.045, 0.285, 0.395, 0.505, 0.748, 1.0]
-    hip_targ = 1.0 - spec["leg_ratio"] + 0.015
+    hip_targ = 1.0 - prof["leg_ratio"] + 0.015
     u_targ = [
         0.0,
         u_chin_targ,

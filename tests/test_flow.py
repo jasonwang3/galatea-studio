@@ -15,8 +15,10 @@ import artist
 import bridge
 import cli
 import engine
+import agents
 import proportion
 import server
+import spec as specmod
 
 
 def png(n=0, wh=(180, 120)):
@@ -51,9 +53,26 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
             p = patch.object(module, "RUNS", self.d)
             p.start()
             self.addCleanup(p.stop)
+        styles_file = patch.object(specmod, "USER_STYLES", self.d / "user_styles.json")
+        styles_file.start()
+        self.addCleanup(styles_file.stop)
         self.draw = AsyncMock(side_effect=[png(i) for i in range(20)])
         self.judge = AsyncMock(return_value=rating(95))
-        stubs = patch.multiple(engine, generate=self.draw, evaluate=self.judge)
+        self.parser = AsyncMock(return_value={})
+        self.blind = AsyncMock(return_value=None)
+
+        async def no_overlap(s, cand, peers):
+            return {"similarity": [30] * len(peers), "closest": ""}
+
+        self.diverse = AsyncMock(side_effect=no_overlap)
+        stubs = patch.multiple(
+            engine,
+            generate=self.draw,
+            evaluate=self.judge,
+            parse_brief=self.parser,
+            blind_review=self.blind,
+            diversity_review=self.diverse,
+        )
         stubs.start()
         self.addCleanup(stubs.stop)
 
@@ -85,7 +104,9 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
         # ALL Stage 0 white-model attempts (initial AND retry) regenerate 100% fresh from prompt ([])!
         self.assertEqual(calls[0][0], [])
         self.assertEqual(calls[1][0], [])
-        self.assertIn("解耦九头身纤细丰胸翘臀美学向量", calls[0][1])
+        self.assertIn("【角色规格】", calls[0][1])
+        self.assertIn("本阶段不使用风格渲染", calls[0][1])
+        self.assertNotIn("本阶段不使用风格渲染", calls[2][1])
         self.assertIn("加强三角肌外缘", calls[1][1])
         # Stage 1 (skin) initial locks onto character's own accepted white model (02-clay.png)
         self.assertEqual([p.name for p in calls[2][0]], ["02-clay.png"])
@@ -277,23 +298,155 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(del_resp.status_code, 200)
             self.assertEqual(len((await http.get("/api/runs")).json()), 2)
 
-    async def test_decoupled_9head_aesthetics_and_skill_cli_json(self):
-        # 1. Verify multi-dimensional decoupled 9-head archetype mapping
-        p_youth = proportion.analyze_aesthetics(artist.PRESETS[0]["brief"])
-        p_ath = proportion.analyze_aesthetics(artist.PRESETS[1]["brief"])
-        p_mat = proportion.analyze_aesthetics(artist.PRESETS[2]["brief"])
-        p_male = proportion.analyze_aesthetics("23岁清隽青年男剑士，宽肩窄腰")
-        self.assertEqual(p_youth["key"], "youth_glamour")
-        self.assertEqual(p_ath["key"], "athletic_glamour")
-        self.assertEqual(p_mat["key"], "mature_glamour")
-        self.assertTrue(p_male["is_male"])
-        self.assertGreater(p_youth["bare_head_frac"], p_mat["bare_head_frac"])
-        self.assertLess(p_youth["head_to_shoulder"], p_mat["head_to_shoulder"])
+    async def test_spec_build_guess_and_anti_repetition(self):
+        # Keyword fallback: "男友" must not flip gender, years are not ages, ages clamp to adults
+        g = specmod.guess("她和男友在 2019 年相识，16岁的回忆")
+        self.assertEqual(g["gender"], "female")
+        self.assertEqual(g["age"], 18)
+        self.assertEqual(specmod.guess("23岁清隽青年男剑士")["gender"], "male")
+        with self.assertRaises(ValueError):
+            specmod.build({"style": "nope"}, "x", 1)
+        with self.assertRaises(ValueError):
+            specmod.build({"traits": {"eye_shape": "square"}}, "x", 1)
+        with self.assertRaises(ValueError):
+            specmod.build({"age": 15}, "x", 1)
+        # Male characters never receive female-only options
+        male = specmod.build({"gender": "male"}, "x", 7)
+        self.assertNotIn(male["traits"]["body_type"], ("curvy",))
+        self.assertNotIn(male["traits"]["lips"], ("cherry", "pouty"))
+        # Auto traits avoid what peers already use
+        ids = [engine.create("同风格少女", spec={"style": "jp_anime", "gender": "female", "age": 20}) for _ in range(4)]
+        eyes = [engine.load(i)["spec"]["traits"]["eye_shape"] for i in ids]
+        self.assertEqual(len(set(eyes)), 4)  # 6 eye shapes available, so 4 peers never repeat
+        # Explicit choices always win; the parser is skipped when nothing is left on auto
+        full = {k: list(v["options"])[0] for k, v in specmod.LIB["traits"].items()}
+        j = engine.create("全部指定", spec={"style": "kr_semireal", "gender": "female", "age": 26, "traits": full})
+        s = await engine.run(j)
+        self.assertEqual(s["spec"]["traits"], full)
+        self.parser.assert_not_awaited()
 
-        # 2. Verify PCHIP 1536x1024 full-body clay proportion calibrator
+    async def test_parser_fills_auto_fields_and_style_override(self):
+        self.parser.return_value = {"age": 31, "traits": {"eye_shape": "phoenix", "brow": "sword"}}
+        override = {"render": "厚涂油画质感，笔触明显", "checks": "笔触清晰可见"}
+        j = engine.create(
+            "三十出头的丹凤眼剑眉御姐",
+            "direct",
+            spec={"style": "figure_25d", "traits": {"brow": "flat"}, "style_prompt": override},
+        )
+        prompts = []
+
+        async def produce(s):
+            prompts.append(artist.instructions(s))
+            return png(1)
+
+        self.draw.side_effect = produce
+        s = await engine.run(j)
+        self.parser.assert_awaited_once()
+        self.assertEqual(s["spec"]["age"], 31)
+        self.assertEqual(s["spec"]["traits"]["eye_shape"], "phoenix")
+        self.assertEqual(s["spec"]["traits"]["brow"], "flat")  # user's explicit choice beats the parser
+        self.assertTrue(s["spec"]["style"]["edited"])
+        self.assertIn("厚涂油画质感", prompts[0])
+        self.assertIn("已微调", specmod.summary(s["spec"]))
+
+    async def test_blind_mismatch_and_measurement_block_candidate(self):
+        j = engine.create("垂眼少女", spec={"traits": {"eye_shape": "tareme"}, "gender": "female", "age": 19})
+        self.blind.side_effect = [
+            {"gender": "female", "age": 19, "eye_shape": "tsurime", "note": "上挑眼"},
+            {"gender": "female", "age": 19, "eye_shape": "tareme", "note": "垂眼"},
+            {"gender": "female", "age": 20, "family": "soft3d", "note": "柔光"},
+        ]
+        s = await engine.run(j)
+        self.assertEqual(s["status"], "done")
+        first = s["events"][0]
+        self.assertTrue(any("盲审" in x for x in first["issues"]))
+        self.assertNotEqual(s["accepted"]["0"], first["file"])
+        self.assertEqual(self.blind.await_count, 3)  # clay x2 (shape) + skin (render); muscle has no blind step
+
+        # Proportion readings from the measurement grid
+        sp = engine.load(j)["spec"]
+        self.assertTrue(any("头部偏大" in x for x in agents.compare_blind(sp, {"chin_pct": 30}, "shape", "body")))
+        self.assertTrue(any("腿偏短" in x for x in agents.compare_blind(sp, {"crotch_pct": 60}, "shape", "body")))
+        self.assertEqual(agents.compare_blind(sp, {"chin_pct": 13.5, "crotch_pct": 40}, "shape", "body"), [])
+
+        # Code measurement of a real-size sheet: aligned passes, shifted view is flagged
+        def sheet(shift=0):
+            im = Image.new("RGB", (1536, 1024), (226, 228, 227))
+            for k, cx in enumerate((256, 768, 1280)):
+                dy = shift if k == 2 else 0
+                for y in range(80 + dy, 960 + dy):
+                    for x in range(cx - 50, cx + 50):
+                        im.putpixel((x, y), (236, 214, 200))
+            buf = io.BytesIO()
+            im.save(buf, format="PNG")
+            return buf.getvalue()
+
+        ok = proportion.measure_sheet(sheet())
+        self.assertEqual(proportion.layout_issues(ok), [])
+        bad = proportion.measure_sheet(sheet(60))
+        self.assertTrue(proportion.layout_issues(bad))
+        self.assertGreater(len(proportion.draw_grid(sheet(), ok)), 1000)
+
+    async def test_diversity_reviewer_blocks_lookalike(self):
+        a = engine.create("甲", "direct", name="甲", batch="b1")
+        await engine.run(a)
+        b = engine.create("乙", "direct", name="乙", batch="b1")
+        self.diverse.side_effect = [
+            {"similarity": [91], "closest": "脸型和眼型几乎一样"},
+            {"similarity": [40], "closest": ""},
+        ]
+        s = await engine.run(b)
+        self.assertEqual(s["status"], "done")
+        self.assertTrue(any("差异审查" in x for x in s["events"][0]["issues"]))
+        self.assertEqual(s["events"][1]["similar"]["peers"], ["甲"])
+        self.assertEqual(self.diverse.await_count, 2)
+
+    async def test_roles_styles_api_and_skill_cli_json(self):
+        # Least privilege & per-role model selection
+        with patch.dict(os.environ, {"GALATEA_JUDGE_MODEL": "judge-x"}):
+            judge_cfg = json.loads(bridge.env("judge")["CODEX_CONFIG"])
+            artist_cfg = json.loads(bridge.env("artist")["CODEX_CONFIG"])
+        self.assertFalse(judge_cfg["features"]["image_generation"])
+        self.assertEqual(judge_cfg["model"], "judge-x")
+        self.assertTrue(artist_cfg["features"]["image_generation"])
+        self.assertNotIn("model", artist_cfg)
+
+        import httpx
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=server.app), base_url="http://127.0.0.1:8749"
+        ) as http:
+            h = {"x-galatea": "studio"}
+            cfg = (await http.get("/api/config")).json()
+            self.assertIn("jp_anime", cfg["styles"])
+            self.assertIn("tareme", cfg["traits"]["eye_shape"]["options"])
+            saved = await http.post(
+                "/api/styles",
+                headers=h,
+                json={"label": "我的厚涂", "base": "kr_semireal", "family": "semireal", "render": "厚涂", "face": "五官", "body": "身体", "checks": "笔触\n光影"},
+            )
+            self.assertEqual(saved.status_code, 200)
+            sid = saved.json()["id"]
+            self.assertEqual(saved.json()["styles"][sid]["checks"], ["笔触", "光影"])
+            bad = await http.post("/api/runs", headers=h, json={"name": "x", "brief": "y", "traits": {"eye_shape": "bad"}})
+            self.assertEqual(bad.status_code, 400)
+            r = await http.post(
+                "/api/runs",
+                headers=h,
+                json={"name": "星汐", "brief": "冷静的领航员", "style": sid, "gender": "female", "age": 24, "mode": "direct", "traits": {"eye_shape": "phoenix"}},
+            )
+            self.assertEqual(r.status_code, 200)
+            await asyncio.gather(*list(server.jobs.values()))
+            run = next(x for x in (await http.get("/api/runs")).json() if x["id"] == r.json()["id"])
+            self.assertIn("我的厚涂", run["spec_summary"])
+            self.assertIn("丹凤眼", run["spec_summary"])
+            gone = await http.post(f"/api/styles/{sid}/delete", headers=h)
+            self.assertNotIn(sid, gone.json()["styles"])
+            self.assertEqual((await http.post("/api/styles/jp_anime/delete", headers=h)).status_code, 400)
+
+        # PCHIP calibrator still accepts a proportion profile
         big = Image.new("RGB", (1536, 1024), (226, 228, 227))
         for cx in (256, 768, 1280):
-            # Head (y=80..210), neck (y=210..240), torso+legs (y=240..960)
             for y in range(80, 210):
                 for x in range(cx - 48, cx + 48):
                     big.putpixel((x, y), (185, 185, 185))
@@ -305,12 +458,11 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
                     big.putpixel((x, y), (185, 185, 185))
         buf = io.BytesIO()
         big.save(buf, format="PNG")
-        calibrated = proportion.calibrate_body_clay(buf.getvalue(), artist.PRESETS[2]["brief"])
-        with Image.open(io.BytesIO(calibrated)) as cim:
+        prof = specmod.profile(specmod.build({"age": 30}, "x", 3))
+        with Image.open(io.BytesIO(proportion.calibrate_body_clay(buf.getvalue(), prof))) as cim:
             self.assertEqual(cim.size, (1536, 1024))
-            self.assertEqual(cim.format, "PNG")
 
-        # 3. Verify Agent Skill CLI JSON + slices export contract
+        # Agent Skill CLI JSON + slices export contract
         j = engine.create("技能JSON切片契约", "direct", name="星汐", target="body")
         await engine.run(j)
         exported = cli.export_slices_to_disk(j)

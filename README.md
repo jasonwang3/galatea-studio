@@ -8,7 +8,7 @@
 [![Workflow: LangGraph](https://img.shields.io/badge/Workflow-LangGraph-1d3630.svg)](engine.py)
 [![Agent Skill: SKILL.md](https://img.shields.io/badge/Agent_Skill-Standardized-5a8f73.svg)](SKILL.md)
 
-**Galatea Studio（伽拉忒亚）** 取名自古希腊神话中皮格马利翁精雕细琢并赋予鲜活血肉的白玉雕像 *Galatea*。它通过 **LangGraph 状态机 + 独立会话视觉审校（VLM Judge）+ 解耦九头身几何校准引擎**，将一段角色文字设定渐进式锻造为可直接导入 Blender / Maya / ZBrush / Image-to-3D 管线的**高清正交三视图（正面 A-Pose、40° 斜侧 2.5D 主视角、90° 严格正侧面）及等高对齐切片包**。
+**Galatea Studio（伽拉忒亚）** 取名自古希腊神话中皮格马利翁精雕细琢并赋予鲜活血肉的白玉雕像 *Galatea*。它通过 **LangGraph 多角色工作流（设定解析、画师、测量、审图、盲审、差异审查）+ 可选风格库与角色特征 + 九头身几何校准**，将一段角色文字设定渐进式锻造为可直接导入 Blender / Maya / ZBrush / Image-to-3D 管线的**高清正交三视图（正面 A-Pose、40° 斜侧 2.5D 主视角、90° 严格正侧面）及等高对齐切片包**。
 
 ![三阶渐进演化：01 全身2.5D白模 -> 02 全身肌肤与五官 -> 03 流线肌肉与体态张力](docs/showcase/progression.jpg)
 
@@ -16,17 +16,28 @@
 
 ## 核心特性 · Highlights
 
-1. **三阶渐进塑形（Clay → Skin → Muscle）+ 头部四阶精修双管线**
-   - **全身素体三阶段（默认）**：`01 全身 2.5D 白模`（确立专属骨相、头肩比与九头身骨架）→ `02 全身肌肤与五官`（无黑线 3D 次表面散射 SSS 柔光肤色与东亚二次元五官）→ `03 肌肉体态刻画`（锁骨窝、肋弓微影、柔美 11 字川字马甲浅沟与流线长腿张力）。
+1. **三阶渐进塑形（白模 → 肌肤 → 肌肉）+ 头部四阶精修双管线**
+   - **全身素体三阶段（默认）**：`01 全身 2.5D 白模`（按规格确立骨相、头身比与体型）→ `02 全身肌肤与五官`（按所选风格渲染肤色、眼睛与眉唇）→ `03 肌肉体态刻画`（按体型量级叠加锁骨、腹部浅沟与腿部转折）。
    - **头部特写四阶段（一键切换）**：`01 骨相与五官` → `02 肌肤与唇色` → `03 虹膜与视线` → `04 眉睫与神态`。
-2. **零底图自由建型，彻底根治“素体娃娃脸同质化”**
-   - 第 1 阶段白模强制采用**零底图纯提示词新建**，拒绝在固定 BJD 娃娃头/素体模板上做局部涂改，让每个角色的颅面比例、眼裂宽厚比与体型剪影彻底放开；第 2、3 阶段再严格原位锁定该角色自身的白模，实现**既有高度辨识度又零换脸漂移**。
-3. **解耦九头身美学矩阵 + PCHIP 几何样条校准（`aesthetics.json` + `proportion.py`）**
-   - 提炼主流次世代二游与手办原型的东亚二次元美学法则（浅眼窝、零法令纹、减法小瑶鼻、窄 V 尖颏、肌肉平面流线化而非欧美写实块状肌）。
-   - **身体与头肩比解耦**：身体锁定 9 头身纤细高腰长腿 S 曲线（约 60% 仙女漫画腿、丰满高挺胸线、极细蜂腰、高翘蜜桃臀），同时针对无发裸颅引入 **H1/H2（`+16%~+24%`）黄金头肩比补偿**，配合单调三次样条（PCHIP）自动校准，解决扩散模型默认 7.3 头身矮粗均值偏置与裸颅“针尖小头”问题。
-4. **独立会话五维严审 + 美术人工介入（Human-in-the-Loop）**
-   - 每次生图与审图均在隔离的临时 ACP 会话中执行；首阶段对「美型骨相辨识度」设单项硬门槛。
-   - 本地 Web 工作台内置**正交水平对齐标尺**、**上一阶底图对比**、**五维细分评分芯片**、**任意阶段手写意见定向精修**、**历史候选稿一键采纳**，以及**背景波谷智能避手三视图等高切片 ZIP 导出**。
+2. **风格可选、可微调，角色特征防雷同**
+   - 内置 4 种风格：`2.5D 手办柔光`、`日系动画三渲二`、`韩系半写实`、`国风二游卡通渲染`。每种风格包含渲染、五官画法、身体画法与审图要点四段提示词，可在工作台里逐段微调，或另存为自己的风格。
+   - 每个角色单独指定 7 项特征：脸型、眼型（含垂眼 / 吊梢眼）、卧蚕、眉型、鼻型、唇型、体型，以及头身比。留“自动”的特征按风格偏好随机抽取，并避开同批次与同风格近期角色已用过的组合。
+   - 第 1 阶段白模始终从零按提示词生成，绝不在模板图上涂改；后续阶段只在该角色自己的白模上叠加。
+3. **多角色审校：每个角色只拿自己需要的工具**
+
+   | 节点 | 角色 | 工具 / 职责 |
+   | --- | --- | --- |
+   | `parse` | 设定解析员 | 无工具；把文字设定里明确提到的性别、年龄、特征解析成结构化字段 |
+   | `draw` | 画师 | 只有 `image_gen`；按规格生成或在底图上修改 |
+   | `measure` | 测量工具（代码） | 测三视图头顶 / 脚底是否对齐、是否贴边，并绘制百分比测量网格 |
+   | `review` | 审图总监 + 盲审员 | 无工具；总监按规格打分，盲审员**看不到设定**，只描述眼型、脸型、年龄、渲染大类，并从网格上读出下巴和胯底位置 |
+   | `diversity` | 差异审查员 | 无工具；把白模和同批次、同风格的角色比骨相，太像就打回重做 |
+   | `decide` | 调度（代码） | 分数门槛、单项硬门槛、返修预算与择优 |
+
+   测量、盲审和差异审查发现的问题是硬门槛，不会被高分平均掉。各角色可以分别用 `GALATEA_ARTIST_MODEL` / `GALATEA_JUDGE_MODEL` / `GALATEA_PLANNER_MODEL` 指定不同模型。
+4. **九头身几何校准 + 美术人工介入**
+   - 白模阶段按头身比、年龄和体型推算裸颅占比与腿长，用单调三次样条（PCHIP）校准扩散模型偏矮的默认比例；无发裸颅会做 10%~20% 的头部补偿，避免“针尖小头”。
+   - 本地工作台提供正交对齐标尺、上一阶段底图对比、五维评分、测量网格查看、任意阶段手写意见精修、历史候选一键采纳，以及三视图等高切片 ZIP 导出。
 5. **原生兼容 Agent Skills（`SKILL.md`）标准规范**
    - 内置 [`SKILL.md`](SKILL.md) 与 `cli.py --check / --json / --slices` 结构化机器契约，可被 Codex、Claude Code、Cursor、Antigravity 等 Agent 直接发现并串联下游 Blender 3D 建模工作流。
 
@@ -34,7 +45,7 @@
 
 ## 实机生成展示 · Showcase
 
-以下三组角色均由 Galatea Studio **零人工修图、从零按文字提示词自动走完三阶段生成**：
+以下三组角色由 v1（单一 2.5D 手办风格）**零人工修图、从零按文字提示词自动走完三阶段生成**。当前版本的三位预设分别使用日系、国风二游与韩系风格：
 
 | 晴芽 · 18 岁（H2 甜美头肩比 · 清透圆杏眼） | 绯夏 · 25 岁（明艳猫系杏眼 · 川字马甲浅沟） | 霜岚 · 30 岁（H1 御姐头肩比 · 冷艳细丹凤眼） |
 | :---: | :---: | :---: |
@@ -67,15 +78,19 @@ uv sync --frozen
 # 3. 启动本地 Web 可视化工作台
 .venv/bin/python server.py --open
 
-# 4. 命令行直接生成全身三阶段角色并自动导出 Blender 等高三视切片
-.venv/bin/python cli.py \
-  --name "星汐" \
-  --target body \
-  --slices \
-  --prompt "24 岁星海领航员女性，9头身纤细修长沙漏曲线，丰满高挺胸线、极细蜂腰、高翘蜜桃臀与60%修长仙女腿；精致瓜子小V脸，冰蓝色上扬猫系杏眼，清透冷白玉肌，柔美川字马甲浅影"
+# 4. 查看可选风格与特征
+.venv/bin/python cli.py --list-styles
 
-# 5. 对任意已完成/待复核任务的指定阶段附加意见定向精修
-.venv/bin/python cli.py --resume <RUN_ID> --stage 2 --fix "加深锁骨窝与极细腰部的柔美11字马甲浅沟" --slices
+# 5. 命令行生成全身三阶段角色并导出 Blender 等高三视切片（未指定的特征自动防雷同）
+.venv/bin/python cli.py \
+  --name "星汐" --target body --style kr_semireal \
+  --gender female --age 24 --heads 9 \
+  --trait eye_shape=tareme --trait brow=flat --trait body_type=balanced \
+  --slices \
+  --prompt "24 岁星海领航员，冷静寡言。冰蓝色眼睛，冷白肤色，浅灰粉嘴唇。"
+
+# 6. 对任意已完成/待复核任务的指定阶段附加意见定向精修
+.venv/bin/python cli.py --resume <RUN_ID> --stage 2 --fix "加深锁骨窝与腹部浅沟" --slices
 ```
 
 ---
@@ -85,14 +100,16 @@ uv sync --frozen
 ```text
 galatea-studio/
 ├── server.py               # 本地安全隔离的 FastAPI 工作台服务（Loopback + CSRF Header + CSP）
-├── engine.py               # LangGraph 持久化状态机（生成 -> 独立审图 -> 择优/返修 -> 正交切片导出）
-├── artist.py               # 多管线零底图建型提示词组装与五维视觉审校器
-├── proportion.py           # 多维二次元美学特征向量解析器 & PCHIP 九头身几何样条校准器
+├── engine.py               # LangGraph 持久化状态机（解析 -> 生成 -> 测量 -> 审图 -> 差异审查 -> 择优/返修）
+├── artist.py               # 画师与审图总监：按角色规格组装提示词并五维打分
+├── agents.py               # 设定解析员、盲审员、差异审查员
+├── spec.py                 # 风格库、角色特征抽取与防雷同、比例推算与提示词拼装
+├── proportion.py           # 轮廓测量、测量网格与 PCHIP 九头身比例校准
 ├── bridge.py               # 轻量 ACP v1 JSON-RPC 本地子进程通信客户端
 ├── cli.py                  # 支持 --json / --slices / --check 的命令行与 Agent 调用入口
-├── aesthetics.json         # 可扩展的东亚二次元减法五官与解耦九头身美学参数矩阵
-├── stages.json             # 全身三阶段与头部四阶段的渐进式雕刻与验收规范
-├── presets.json            # 三组差异化年龄与体态预设角色
+├── styles.json             # 内置风格（渲染 / 五官 / 身体 / 审图要点）与 7 项角色特征选项
+├── stages.json             # 全身三阶段与头部四阶段的渐进式雕刻与验收规范（与风格无关）
+├── presets.json            # 三位使用不同风格与特征的预设角色
 ├── web/                    # 零前端框架的原生可视化工作台（标尺、底图对比、五维评分、定向精修）
 ├── references/             # 仅用于前端空状态阶段样板展示的参考图（绝不作为生图涂改底图）
 ├── SKILL.md                # 标准 Agent Skills 规范清单（支持 AI Agent 自动发现与编排）
@@ -109,7 +126,7 @@ galatea-studio/
 
 ## English Summary
 
-**Galatea Studio** is an open-source, local-first progressive **2.5D/3D Anime Character Turnaround Studio** powered by **LangGraph** and **Codex ACP**. Instead of one-shot generation or inpainting over a single baby-doll template (which causes severe facial and body homogenization), Galatea sculpts characters in progressive stages (**`01 Prompt-Only 2.5D White Clay` → `02 Lineless 3D SSS Skin & Subtractive Anime Features` → `03 Streamlined Planar Muscle & S-Curve Tension`**), backed by a **Decoupled 9-Head Glamour Aesthetic Engine + PCHIP Geometric Spline Calibrator**, an isolated **5-Dimension VLM Art Director**, an interactive local Web Studio with orthographic alignment rulers, and automatic **Blender-ready height-registered `front / 40° / side` PNG slicing**.
+**Galatea Studio** is an open-source, local-first progressive **anime character turnaround studio** powered by **LangGraph** and **Codex ACP**. Characters are sculpted in stages (**prompt-only white clay → skin & features → muscle tone**) in a selectable, user-tunable style (2.5D figure, Japanese anime toon, Korean semi-real, Chinese gacha toon, or your own), with seven per-character traits that are randomized against recent characters to avoid lookalikes. A multi-role workflow — spec parser, artist, code measurement, art director, a **blind observer that never sees the brief**, and a **diversity reviewer** — gates every candidate, and finished sheets export as Blender-ready, height-registered `front / 40° / side` PNG slices.
 
 ## License
 

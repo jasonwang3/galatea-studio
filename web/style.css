@@ -233,6 +233,7 @@ summary:focus-visible {
   font-weight: 650;
 }
 .target-switch button small {
+  text-wrap: balance;
   font-size: 11px;
   color: var(--sub);
 }
@@ -259,7 +260,12 @@ summary:focus-visible {
   font-size: 15px;
   font-weight: 650;
 }
+#presets button b {
+  white-space: nowrap;
+}
 #presets button span {
+  text-wrap: balance;
+  text-align: center;
   font-size: 11px;
   color: var(--sub);
 }
@@ -296,6 +302,20 @@ textarea {
   resize: vertical;
   font-size: 13px;
 }
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%234b5e57' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* Some embedded webviews still draw a native arrow glyph on a second line; keep selects one line tall. */
+  height: 36px;
+  line-height: 20px;
+  overflow: hidden;
+}
 input::placeholder,
 textarea::placeholder {
   color: #6b7c75;
@@ -310,24 +330,129 @@ small {
   font-weight: 450;
 }
 
-.anchors {
+.field-title {
+  display: block;
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.style-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.style-grid button {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 2px;
+  padding: 8px 10px;
+  text-align: left;
+}
+.style-grid button b {
+  font-size: 13px;
+  font-weight: 650;
+}
+.style-grid button span {
+  text-wrap: pretty;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--sub);
+}
+.style-grid button.active span {
+  color: var(--accent-ink);
+}
+
+.triple {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.triple label {
+  margin: 12px 0 0;
+}
+.triple input,
+.triple select {
+  margin-top: 5px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  height: 36px;
+  line-height: 20px;
+}
+
+.traits-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.text-btn {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 12px;
+  color: var(--accent-ink);
+}
+.text-btn:hover {
+  background: none;
+  text-decoration: underline;
+}
+
+.trait-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 8px;
+}
+.trait-grid label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sub);
+}
+.trait-grid select {
+  margin-top: 3px;
+  height: 32px;
+  padding: 5px 26px 5px 8px;
+  font-size: 12.5px;
+  color: var(--dark);
+}
+.field-note {
+  display: block;
+  margin-top: 7px;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+#stylePrompt textarea {
+  field-sizing: content;
+  min-height: 3.6em;
+  font-size: 12px;
+  line-height: 1.6;
+}
+#stylePrompt label {
+  margin-top: 10px;
+}
+.sp-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 7px;
+  gap: 6px;
+  margin: 10px 0 6px;
 }
-.anchors button {
-  padding: 3px 8px;
-  font-size: 11.5px;
-  border-radius: 99px;
-  background: #f2f5f0;
-  color: var(--sub);
-  border-color: #dbe2dc;
+.sp-actions input {
+  flex: 1 0 100%;
+  padding: 6px 9px;
 }
-.anchors button:hover {
-  color: var(--dark);
-  background: var(--accent-bg);
-  border-color: var(--accent-border);
+.pill.tiny {
+  font-size: 10.5px;
+  padding: 1px 7px;
+  margin-left: 6px;
+}
+
+.agent-list {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 1.7;
 }
 
 details {
@@ -792,4 +917,49 @@ dialog::backdrop {
   .refine-row {
     flex-direction: column;
   }
+}
+
+.spec-line {
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--sub);
+}
+.issues {
+  margin: 10px 0;
+  display: grid;
+  gap: 5px;
+}
+.issue-line {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0;
+}
+.fact-chip {
+  font-size: 12px;
+  background: var(--surface-muted);
+  border-radius: 99px;
+  padding: 4px 10px;
+  color: var(--sub);
+}
+.facts button {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.warn-chip {
+  font-size: 12px;
+  padding: 2px 9px;
+  border-radius: 6px;
+  font-weight: 600;
+  background: var(--warn-bg);
+  color: var(--warn-ink);
 }

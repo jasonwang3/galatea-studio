@@ -5,11 +5,13 @@ import json
 import os
 import shutil
 import sys
+import uuid
 import zipfile
 from pathlib import Path
 
+import spec as specmod
 from artist import DEFAULT_TARGET, PRESETS, target_of
-from bridge import ACP, env, logged_in
+from bridge import ACP, ROLES, env, logged_in, role_config
 from engine import RUNS, create, load, persist, prepare_refine, run, slice_turnaround
 
 
@@ -38,6 +40,7 @@ async def main():
     g.add_argument("--demo", action="store_true", help="批量生成晴芽、绯夏、霜岚三位预设角色")
     g.add_argument("--prompt", help="新角色的美术、骨相与体态描述")
     g.add_argument("--resume", nargs="+", help="继续暂停、失败或待精修的任务编号")
+    g.add_argument("--list-styles", action="store_true", help="列出可选风格与五官/体型特征")
     cli.add_argument(
         "--target",
         choices=["body", "head"],
@@ -51,12 +54,32 @@ async def main():
     cli.add_argument("--name", default="自定义")
     cli.add_argument("--threshold", default=90, type=int)
     cli.add_argument("--retries", default=2, type=int)
+    cli.add_argument("--style", default=specmod.LIB["default_style"], help="风格编号，见 --list-styles")
+    cli.add_argument("--gender", choices=["auto", "female", "male"], default="auto")
+    cli.add_argument("--age", type=int, default=None, help=f"年龄（{specmod.MIN_AGE}~{specmod.MAX_AGE}），缺省时从描述中解析")
+    cli.add_argument("--heads", choices=specmod.HEAD_COUNTS, default="9", help="头身比")
+    cli.add_argument(
+        "--trait",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="指定五官/体型特征，可重复，例如 --trait eye_shape=tareme；未指定的特征自动防雷同",
+    )
     cli.add_argument("--slices", action="store_true", help="完成后自动导出正/斜侧/正侧等高切片 PNG 与 slices.zip")
     cli.add_argument("--json", action="store_true", help="向 stdout 输出纯 JSON 结果（进度日志改走 stderr，供 Agent 调用）")
     a = cli.parse_args()
 
     if a.json:
         os.environ["GALATEA_JSON_STDERR"] = "1"
+
+    if a.list_styles:
+        info = {
+            "styles": {k: {"label": v["label"], "family": v.get("family"), "summary": v.get("summary", "")} for k, v in specmod.all_styles().items()},
+            "traits": {k: {oid: o["label"] for oid, o in v["options"].items()} for k, v in specmod.LIB["traits"].items()},
+            "head_counts": specmod.HEAD_COUNTS,
+        }
+        print(json.dumps(info, ensure_ascii=False, indent=2))
+        return 0
 
     if a.check:
         ready = logged_in(force=True)
@@ -65,6 +88,7 @@ async def main():
             "ready": ready,
             "codex_path": env().get("CODEX_PATH", ""),
             "acp_installed": ACP.is_file(),
+            "agents": {r: role_config(r) for r in ROLES},
         }
         if a.json:
             print(json.dumps(info, ensure_ascii=False, indent=2))
@@ -87,21 +111,44 @@ async def main():
                 raise SystemExit("原角色尚未完成")
             if target_of(parent) != a.target:
                 raise SystemExit("原角色的 target（body/head）需与当前一致")
-        specs = PRESETS if a.demo else [{"name": a.name, "brief": a.prompt}]
+        traits = {}
+        for item in a.trait:
+            key, _, val = item.partition("=")
+            traits[key.strip()] = val.strip()
+        custom = {
+            "style": a.style,
+            "gender": a.gender,
+            "age": a.age,
+            "head_count": a.heads,
+            "traits": traits,
+        }
+        if a.demo:
+            specs = [
+                dict(p, character={k: p[k] for k in ("style", "gender", "age", "head_count", "traits") if k in p})
+                for p in PRESETS
+            ]
+        else:
+            specs = [{"name": a.name, "brief": a.prompt, "character": custom}]
         retries = 3 if a.demo and "--retries" not in sys.argv else a.retries
+        batch = uuid.uuid4().hex[:8] if len(specs) > 1 else None
         ids = []
         for p in specs:
-            id = create(
-                p["brief"],
-                a.mode,
-                p["name"],
-                retries,
-                a.threshold,
-                target=a.target,
-            )
+            try:
+                id = create(
+                    p["brief"],
+                    a.mode,
+                    p["name"],
+                    retries,
+                    a.threshold,
+                    target=a.target,
+                    spec=p["character"],
+                    batch=batch,
+                )
+            except ValueError as e:
+                raise SystemExit(str(e)) from e
             if parent:
                 shutil.copyfile(RUNS / parent["id"] / "final.png", RUNS / id / "base.png")
-                persist(load(id), parent=parent["id"])
+                persist(load(id), parent=parent["id"], spec=dict(parent["spec"], parsed=True))
             ids.append(id)
 
     log_out = sys.stderr if a.json else sys.stdout
@@ -133,6 +180,7 @@ async def main():
             "name": r["name"],
             "target": r["target"],
             "mode": r["mode"],
+            "spec": specmod.summary(r["spec"]),
             "status": r["status"],
             "score": last_ev.get("score"),
             "scores": last_ev.get("scores"),

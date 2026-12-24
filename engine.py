@@ -17,6 +17,8 @@ from langgraph.errors import NodeCancelledError
 from langgraph.graph import END, START, StateGraph
 from PIL import Image
 
+import spec as specmod
+from agents import DIVERSITY_LIMIT, blind_review, compare_blind, diversity_review, parse_brief
 from artist import (
     DEFAULT_TARGET,
     PIPELINES,
@@ -25,12 +27,14 @@ from artist import (
     ROOT,
     STAGES,
     aspect_bounds,
+    blind_kind,
     evaluate,
     generate,
     instructions,
     stages_for,
     target_of,
 )
+from proportion import draw_grid, layout_issues, measure_sheet
 
 RUNS = ROOT / "runs"
 
@@ -51,6 +55,27 @@ def persist(s, **updates):
     return {"job": s}
 
 
+def related_runs(target, style_id, batch=None, exclude=None, limit=6):
+    """Other characters this one must not look like: same batch first, then recent runs of the same style."""
+    if not RUNS.is_dir():
+        return []
+    same_batch, same_style = [], []
+    for p in sorted(RUNS.glob("????????-??????-????????/run.json"), reverse=True)[:80]:
+        if p.parent.name == exclude:
+            continue
+        try:
+            r = load(p.parent.name)
+        except (FileNotFoundError, ValueError, KeyError):
+            continue
+        if target_of(r) != target:
+            continue
+        if batch and r.get("batch") == batch:
+            same_batch.append(r)
+        elif r["spec"]["style"]["id"] == style_id:
+            same_style.append(r)
+    return (same_batch + same_style)[:limit]
+
+
 def create(
     brief,
     mode="full",
@@ -58,6 +83,8 @@ def create(
     retries=2,
     threshold=90,
     target=DEFAULT_TARGET,
+    spec=None,
+    batch=None,
 ):
     if (
         not brief.strip()
@@ -69,7 +96,11 @@ def create(
     if not (0 <= retries <= 5 and 75 <= threshold <= 98):
         raise ValueError("审图设置超出范围")
     stages = stages_for(target)
-    id = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:8]
+    token = uuid.uuid4().hex[:8]
+    style_id = (spec or {}).get("style") or specmod.LIB["default_style"]
+    avoid = [r["spec"]["traits"] for r in related_runs(target, style_id, batch)]
+    character = specmod.build(spec, brief, int(token, 16), avoid)
+    id = time.strftime("%Y%m%d-%H%M%S") + "-" + token
     d = RUNS / id
     d.mkdir(parents=True)
     s = {
@@ -79,6 +110,9 @@ def create(
         "dir": str(d),
         "target": target,
         "mode": mode,
+        "spec": character,
+        "batch": batch,
+        "probe": {},
         "created": time.time(),
         "status": "queued",
         "i": 0 if mode == "full" else len(stages) - 1,
@@ -105,7 +139,17 @@ def load(id):
     s = json.loads((d / "run.json").read_text())
     # Backward compatibility: pre-upgrade runs without 'target' are 4-stage head runs
     target = s.get("target") if s.get("target") in PIPELINES else "head"
-    return dict(s, target=target, refine_base=s.get("refine_base"), dir=str(d))
+    if "spec" not in s:
+        # Pre-style runs: rebuild a spec from the brief so prompts stay well-formed
+        seed = int(sha256(id.encode()).hexdigest()[:8], 16)
+        s["spec"] = dict(specmod.build(None, s.get("brief", ""), seed), parsed=True)
+    return dict(
+        s,
+        target=target,
+        refine_base=s.get("refine_base"),
+        probe=s.get("probe") or {},
+        dir=str(d),
+    )
 
 
 def log(s, msg):
@@ -132,6 +176,28 @@ async def invoke(s, fn, n):
             await asyncio.sleep(4 * (attempt + 1))
 
 
+async def parse(state: Run):
+    """设定解析员: read the brief into structured fields the user left on auto."""
+    s = state["job"]
+    sp = s["spec"]
+    if s["mode"] == "expression" or not specmod.needs_parser(sp):
+        return persist(s, spec=dict(sp, parsed=True))
+    persist(s, status="planning")
+    log(s, "设定解析员正在读取角色描述")
+    try:
+        parsed = await invoke(s, parse_brief, 2)
+    except PermissionError:
+        raise
+    except (RuntimeError, TimeoutError, OSError, ValueError) as e:
+        parsed = {}
+        s["warnings"].append("设定解析失败，已按关键词与防雷同随机特征继续：" + str(e)[:80])
+    peers = related_runs(target_of(s), sp["style"]["id"], s.get("batch"), exclude=s["id"])
+    character = specmod.merge_parsed(sp, parsed, [r["spec"]["traits"] for r in peers])
+    s["spec"] = character
+    log(s, "角色规格 · " + specmod.summary(character))
+    return persist(s, status="queued")
+
+
 async def draw(state: Run):
     s = state["job"]
     stages = stages_for(target_of(s))
@@ -145,6 +211,22 @@ async def draw(state: Run):
         temp.write_bytes(data)
         temp.replace(d / filename)
     return persist(s, pending=filename, status="reviewing")
+
+
+async def measure(state: Run):
+    """测量工具: objective layout measurement plus a percent grid the blind reviewer reads landmarks from."""
+    s = state["job"]
+    d = Path(s["dir"])
+    raw = (d / s["pending"]).read_bytes()
+    try:
+        m = await asyncio.to_thread(measure_sheet, raw)
+    except (OSError, ValueError):
+        m = None
+    grid = None
+    if m and target_of(s) == "body":
+        grid = Path(s["pending"]).stem + "-grid.jpg"
+        (d / grid).write_bytes(await asyncio.to_thread(draw_grid, raw, m))
+    return persist(s, probe={"file": s["pending"], "measure": m, "grid": grid})
 
 
 def _check_image_file(candidate: Path, target: str, s: dict):
@@ -178,6 +260,8 @@ async def inspect_image(state: Run):
     log(s, "独立审图 · " + s["pending"])
     candidate = Path(s["dir"]) / s["pending"]
     digest, w, h, reject = await asyncio.to_thread(_check_image_file, candidate, target, s)
+    probe = s.get("probe") if (s.get("probe") or {}).get("file") == s["pending"] else {}
+    issues, blind = [], None
     if reject:
         report = {
             "score": 0,
@@ -187,13 +271,37 @@ async def inspect_image(state: Run):
             "fatal": [reject],
         }
     else:
-        report = await invoke(s, evaluate, 3)
+        issues += layout_issues(probe.get("measure"))
+        kind = blind_kind(s)
+        grid = Path(s["dir"]) / probe["grid"] if probe.get("grid") else None
+
+        async def observe(job):
+            return await blind_review(job, candidate, grid, kind)
+
+        async def safe_observe():
+            try:
+                return await invoke(s, observe, 2)
+            except PermissionError:
+                raise
+            except (RuntimeError, TimeoutError, OSError, ValueError) as e:
+                s["warnings"].append("盲审未完成，本轮仅按评分审图：" + str(e)[:80])
+                return None
+
+        if kind:
+            report, blind = await asyncio.gather(invoke(s, evaluate, 3), safe_observe())
+            issues += compare_blind(s["spec"], blind, kind, target)
+        else:
+            report = await invoke(s, evaluate, 3)
     event = dict(
         i=s["i"],
         file=s["pending"],
         hash=digest,
         size=[w, h],
         prompt=instructions(s),
+        measure=probe.get("measure"),
+        grid=probe.get("grid"),
+        blind=blind,
+        issues=issues,
         **report,
     )
     s["events"].append(event)
@@ -202,11 +310,69 @@ async def inspect_image(state: Run):
         status="deciding",
         pending=None,
         refine_base=None,
-        checkpoint="decision",
+        checkpoint="diversity",
     )
 
 
+def _diversity_peers(s):
+    """Accepted identity-stage images (white model or one-shot sheet) of related characters."""
+    out = []
+    for r in related_runs(target_of(s), s["spec"]["style"]["id"], s.get("batch"), exclude=s["id"]):
+        if r["mode"] != s["mode"] or r["mode"] == "expression":
+            continue
+        f = r["accepted"].get(str(s["i"]))
+        if f and (Path(r["dir"]) / f).is_file():
+            out.append((r["name"], Path(r["dir"]) / f))
+        if len(out) == 3:
+            break
+    return out
+
+
+async def diversity(state: Run):
+    """差异审查员: block identity-stage candidates that look like another character's template."""
+    s = state["job"]
+    ev = s["events"][-1] if s["events"] else None
+    if (
+        ev
+        and ev["i"] == s["i"]
+        and blind_kind(s) in ("shape", "both")
+        and not ev["fatal"]
+        and not ev.get("issues")
+        and _score_ok(s, ev)
+    ):
+        peers = _diversity_peers(s)
+        if peers:
+            log(s, f"差异审查员正在比对 {len(peers)} 位角色")
+            cand = Path(s["dir"]) / ev["file"]
+
+            async def compare(job):
+                return await diversity_review(job, cand, peers)
+
+            try:
+                res = await invoke(s, compare, 2)
+            except PermissionError:
+                raise
+            except (RuntimeError, TimeoutError, OSError, ValueError) as e:
+                res = None
+                s["warnings"].append("差异审查未完成：" + str(e)[:80])
+            if res and len(res.get("similarity", [])) == len(peers):
+                ev["similar"] = {"peers": [n for n, _ in peers], **res}
+                k = max(range(len(peers)), key=lambda j: res["similarity"][j])
+                if res["similarity"][k] >= DIVERSITY_LIMIT:
+                    traits = "、".join(
+                        specmod.label_of(t, s["spec"]["traits"][t]) for t in ("face_shape", "eye_shape", "brow", "body_type")
+                    )
+                    ev.setdefault("issues", []).append(
+                        f"差异审查：与「{peers[k][0]}」骨相过于接近（相似度 {res['similarity'][k]}）。{res['closest']} 请按本角色规格拉开差异：{traits}。"
+                    )
+    return persist(s, checkpoint="decision")
+
+
 def _meets_quality_gate(s, candidate):
+    return bool(candidate) and not candidate.get("issues") and _score_ok(s, candidate)
+
+
+def _score_ok(s, candidate):
     if not candidate or candidate["score"] < s["threshold"]:
         return False
     scores = candidate["scores"]
@@ -264,7 +430,8 @@ def decide(state: Run):
     if not _meets_quality_gate(s, best):
         if _can_retry(s, records):
             s["used"] += 1
-            s["fix"] = " ".join(latest["fatal"] + [latest["fix"]])[:900]
+            fix = latest["fix"] if latest.get("fix") not in ("", "无") else ""
+            s["fix"] = " ".join(latest["fatal"] + latest.get("issues", []) + [fix]).strip()[:900]
             s["log"].append({"at": time.time(), "msg": msg + " 返修 · " + s["fix"]})
             return persist(s, status="queued")
         if not best:
@@ -275,7 +442,7 @@ def decide(state: Run):
                 error="返修次数用完且没有通过基本检查的候选。已保留全部图稿，可手动选用或输入意见继续精修。",
             )
         s["warnings"].append(
-            f"{best['file']} 未达 {s['threshold']} 分（或骨相/体态单项待加强），已选用无严重问题的最高分候选"
+            f"{best['file']} 未完全通过（分数未达 {s['threshold']}、单项不足，或测量/盲审/差异审查提出问题），已选用无严重问题的最高分候选"
         )
     s["log"].append({"at": time.time(), "msg": msg + " 选用 " + best["file"]})
     s["accepted"][str(i)] = best["file"]
@@ -456,20 +623,37 @@ def route(state: Run):
     s = state["job"]
     if s["status"] in ("done", "needs-review"):
         return END
+    if not s["spec"].get("parsed"):
+        return "parse"
     if s["pending"]:
-        return "review"
+        return "review" if (s.get("probe") or {}).get("file") == s["pending"] else "measure"
+    if s.get("checkpoint") == "diversity":
+        return "diversity"
     if s.get("checkpoint") == "decision" or s["status"] == "deciding":
         return "decide"
     return "draw"
 
 
+NODES = [
+    ("parse", parse),  # 设定解析员
+    ("draw", draw),  # 画师
+    ("measure", measure),  # 测量工具
+    ("review", inspect_image),  # 审图总监 + 盲审员
+    ("diversity", diversity),  # 差异审查员
+    ("decide", decide),  # 调度（纯代码）
+]
+
+
 def graph():
     g = StateGraph(Run)
-    for k, f in [("draw", draw), ("review", inspect_image), ("decide", decide)]:
+    for k, f in NODES:
         g.add_node(k, f)
     g.add_conditional_edges(START, route)
-    g.add_edge("draw", "review")
-    g.add_edge("review", "decide")
+    g.add_conditional_edges("parse", route)
+    g.add_edge("draw", "measure")
+    g.add_edge("measure", "review")
+    g.add_edge("review", "diversity")
+    g.add_edge("diversity", "decide")
     g.add_conditional_edges("decide", route)
     return g.compile()
 
@@ -512,7 +696,7 @@ async def execute(id):
         return s
     persist(s, error="")
     try:
-        result = await APP.ainvoke({"job": s}, {"recursion_limit": 56})
+        result = await APP.ainvoke({"job": s}, {"recursion_limit": 160})
         return result["job"]
     except (asyncio.CancelledError, NodeCancelledError) as exc:
         persist(load(id), status="paused")

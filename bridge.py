@@ -16,7 +16,23 @@ ACP = ROOT / "node_modules/.bin/codex-acp"
 _LOGIN_CACHE = {"at": 0.0, "ready": False}
 
 
-def env():
+ROLES = {
+    "artist": ("画师", "ARTIST"),
+    "judge": ("审图员", "JUDGE"),
+    "planner": ("设定解析员", "PLANNER"),
+}
+EFFORTS = ("minimal", "low", "medium", "high")
+
+
+def role_config(role):
+    """Model / reasoning effort for one role, overridable via GALATEA_<ROLE>_MODEL / _EFFORT."""
+    tag = ROLES[role][1] if role in ROLES else ""
+    model = os.getenv(f"GALATEA_{tag}_MODEL", "").strip() if tag else ""
+    effort = os.getenv(f"GALATEA_{tag}_EFFORT", "").strip() if tag else ""
+    return {"model": model, "effort": effort if effort in EFFORTS else "low"}
+
+
+def env(role=None):
     e = os.environ.copy()
     for k in (
         "OPENAI_API_KEY",
@@ -33,15 +49,18 @@ def env():
         or shutil.which("codex")
         or str(ROOT / "node_modules/.bin/codex")
     )
-    e["CODEX_CONFIG"] = json.dumps(
-        {
-            "approval_policy": "never",
-            "sandbox_mode": "read-only",
-            "model_reasoning_effort": "low",
-            "features": {"shell_tool": False, "image_generation": True},
-            "mcp_servers": {},
-        }
-    )
+    rc = role_config(role)
+    config = {
+        "approval_policy": "never",
+        "sandbox_mode": "read-only",
+        "model_reasoning_effort": rc["effort"],
+        # Least privilege: only the artist may call the image tool; other roles get no tools at all.
+        "features": {"shell_tool": False, "image_generation": role in (None, "artist")},
+        "mcp_servers": {},
+    }
+    if rc["model"]:
+        config["model"] = rc["model"]
+    e["CODEX_CONFIG"] = json.dumps(config)
     return e
 
 
@@ -76,7 +95,8 @@ def logged_in(force=False):
 
 
 class Client:
-    def __init__(self):
+    def __init__(self, role=None):
+        self.role = role
         self.text = ""
         self.image = None
         self.seq = 0
@@ -201,7 +221,7 @@ class Client:
         with tempfile.TemporaryDirectory(prefix="galatea-acp-") as wd:
             self.proc = await asyncio.create_subprocess_exec(
                 str(ACP),
-                env=env(),
+                env=env(self.role),
                 cwd=wd,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,

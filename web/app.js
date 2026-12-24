@@ -10,10 +10,12 @@ let cfg,
   loading = false,
   showRuler = false,
   comparingBase = false,
-  pollTimer = null;
+  pollTimer = null,
+  styleId = "figure_25d";
 
 const labels = {
   queued: "排队等待",
+  planning: "解析设定",
   generating: "生成中",
   reviewing: "独立审图中",
   deciding: "择优判定",
@@ -37,55 +39,20 @@ const targetNames = {
 const RULER_SPECS = {
   body: [
     [4.5, "头顶基准"],
-    [16.8, "下巴 · 黄金头肩线"],
-    [25.5, "高挺丰胸线"],
-    [34.0, "66% 极细高蜂腰"],
-    [42.0, "高翘臀峰 · 60%长腿起点"],
-    [68.5, "纤细膝关节线"],
+    [16.8, "下巴"],
+    [25.5, "胸线"],
+    [34.0, "腰线"],
+    [42.0, "臀线 · 腿长起点"],
+    [68.5, "膝线"],
     [95.5, "脚底基线"],
   ],
   head: [
     [8, "颅顶基准"],
     [38, "眉弓线"],
-    [52, "二次元眼心线"],
-    [64, "秀挺小鼻尖"],
-    [73, "樱唇线"],
-    [86, "精致窄V颏底"],
-  ],
-};
-
-const ANCHOR_SNIPPETS = {
-  body: [
-    [
-      "+ H2甜美9头身丰胸翘臀",
-      "9头身纤细修长比例配 H2 甜美头肩比（肩宽约 1.68 倍头宽），饱满高挺丰胸、极细蜂腰、圆润高翘蜜桃臀与 59% 超长纤细仙女腿，清甜鹅蛋小V脸大圆杏眼。",
-    ],
-    [
-      "+ 明艳S曲线川字马甲线",
-      "9头身超模沙漏曲线（WHR≈0.51），丰满挺拔胸型、极细蜂腰带柔美 11 字川字马甲浅沟、高翘饱满蜜桃臀与 60% 流线紧致大长腿（大腿不外翻鼓包），上扬猫系杏眼。",
-    ],
-    [
-      "+ H1冷艳御姐61%仙女长腿",
-      "9头身极致高挑比例配 H1 御姐头肩比（肩宽约 1.80 倍头宽），傲人高挺胸线、极细收腰、雕塑感高翘蜜桃臀与 61% 极致修长笔直仙女腿，窄V小脸配冷艳细丹凤眼。",
-    ],
-    [
-      "+ 清隽九头身宽肩少年成男",
-      "23 岁清隽二次元青年男性，9头身宽肩窄腰大长腿比例，俊朗窄V少年骨相与狭长瑞凤眼，干净几何平面胸肌下缘与清爽浅层腹肌。",
-    ],
-  ],
-  head: [
-    [
-      "+ 清甜鹅蛋小V脸大圆杏眼",
-      "东亚二次元短巧鹅蛋小 V 脸，浅眼窝零法令纹，极简小翘鼻，宽眼距清透大圆杏眼。",
-    ],
-    [
-      "+ 明艳心形小V脸猫系杏眼",
-      "精致立体心形小 V 脸，颊面通透零法令纹，外眼角上扬 10 度猫系杏眼，明媚自信浅笑。",
-    ],
-    [
-      "+ 冷艳瓜子窄V脸细丹凤眼",
-      "清冷瓜子窄 V 小脸配耳下流畅成女折线，秀挺窄瑶鼻，狭长半压睑冷艳丹凤眼。",
-    ],
+    [52, "眼心线"],
+    [64, "鼻尖"],
+    [73, "唇线"],
+    [86, "下巴"],
   ],
 };
 
@@ -138,19 +105,89 @@ function applyReadyState(ready) {
   modeChange();
 }
 
-function renderAnchors() {
-  const box = $("anchors");
+const styleOf = (id) => cfg.styles[id] || cfg.styles[cfg.defaultStyle];
+const checksOf = (text) =>
+  text
+    .split("\n")
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+function renderStyles() {
+  const box = $("styles");
   box.replaceChildren();
-  for (const [label, snippet] of ANCHOR_SNIPPETS[activeTarget] || []) {
-    const b = node("button", label);
+  for (const [id, st] of Object.entries(cfg.styles)) {
+    const b = node("button", "", id === styleId ? "active" : "");
     b.type = "button";
-    b.onclick = () => {
-      const cur = $("brief").value.trim();
-      $("brief").value = cur ? cur + " " + snippet : snippet;
-      updateCount();
-      $("brief").focus();
-    };
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(id === styleId));
+    b.append(
+      node("b", st.label),
+      node("span", st.custom ? `自定义 · ${st.summary || cfg.families[st.family] || ""}` : st.summary),
+    );
+    b.onclick = () => selectStyle(id);
     box.append(b);
+  }
+}
+
+function selectStyle(id, override = null) {
+  styleId = cfg.styles[id] ? id : cfg.defaultStyle;
+  const st = styleOf(styleId);
+  const src = override || st;
+  $("spRender").value = src.render || "";
+  $("spFace").value = src.face || "";
+  $("spBody").value = src.body || "";
+  $("spChecks").value = (src.checks || []).join("\n");
+  $("spDelete").hidden = !st.custom;
+  $("spName").value = "";
+  renderStyles();
+  syncStyleEdited();
+}
+
+function styleEdits() {
+  const st = styleOf(styleId);
+  const cur = {
+    render: $("spRender").value.trim(),
+    face: $("spFace").value.trim(),
+    body: $("spBody").value.trim(),
+    checks: checksOf($("spChecks").value),
+  };
+  const same =
+    cur.render === st.render &&
+    cur.face === st.face &&
+    cur.body === st.body &&
+    cur.checks.join("\n") === (st.checks || []).join("\n");
+  return same ? null : cur;
+}
+
+function syncStyleEdited() {
+  $("styleEdited").hidden = !styleEdits();
+}
+
+function currentTraits() {
+  const out = {};
+  for (const sel of $("traits").querySelectorAll("select")) out[sel.dataset.key] = sel.value;
+  return out;
+}
+
+function renderTraits(keep = {}) {
+  const male = $("gender").value === "male";
+  const prev = { ...currentTraits(), ...keep };
+  const box = $("traits");
+  box.replaceChildren();
+  for (const [key, t] of Object.entries(cfg.traits)) {
+    const wrap = node("label", t.label);
+    wrap.htmlFor = "trait-" + key;
+    const sel = node("select");
+    sel.id = "trait-" + key;
+    sel.dataset.key = key;
+    sel.add(new Option("自动", "auto"));
+    for (const [oid, o] of Object.entries(t.options)) {
+      if (male && (o.female_only || !o.male_ok)) continue;
+      sel.add(new Option(o.label, oid));
+    }
+    sel.value = [...sel.options].some((o) => o.value === prev[key]) ? prev[key] : "auto";
+    wrap.append(sel);
+    box.append(wrap);
   }
 }
 
@@ -175,7 +212,6 @@ function setTarget(target, switchPreview = true) {
   for (const b of document.querySelectorAll(".target-switch button")) {
     b.classList.toggle("active", b.dataset.target === activeTarget);
   }
-  renderAnchors();
   rebuildParentOptions();
   modeChange();
   if (switchPreview) {
@@ -215,6 +251,18 @@ function preset(p) {
   if (p.target) setTarget(p.target, false);
   $("name").value = p.name || "";
   $("brief").value = p.brief || "";
+  const sp = p.spec;
+  if (sp) {
+    const known = cfg.styles[sp.style?.id];
+    selectStyle(sp.style?.id, sp.style?.edited || !known ? sp.style : null);
+  } else {
+    selectStyle(p.style || cfg.defaultStyle);
+  }
+  $("gender").value = (sp ? sp.gender : p.gender) || "auto";
+  $("age").value = (sp ? sp.age : p.age) ?? "";
+  $("heads").value = (sp ? sp.head_count : p.head_count) || "9";
+  const traits = sp?.traits || p.traits || {};
+  renderTraits(Object.fromEntries(Object.keys(cfg.traits).map((k) => [k, traits[k] || "auto"])));
   $("mode").value = p.mode || "full";
   modeChange();
   rebuildParentOptions();
@@ -236,15 +284,13 @@ function modeChange() {
   if (!cfg) return;
   const mode = $("mode").value;
   $("source").hidden = mode !== "expression";
+  $("charFields").hidden = mode === "expression";
   if (mode === "expression") {
     $("brief").placeholder =
       "只描述要调整的新神态、视线与嘴角变化，例如：轻抬一侧眉梢，闭口浅笑，目光微向左看…";
-  } else if (activeTarget === "body") {
-    $("brief").placeholder =
-      "描述头身比（如 6.6~7.8 头身）、头型眼型骨相、肤色瞳色，以及肌肉体态强弱量级…";
   } else {
     $("brief").placeholder =
-      "描述颅顶比例、脸型宽长比、眼裂形状、鼻唇结构、肤色瞳色与眉睫神态…";
+      "描述身份、性格、瞳色、肤色、唇色与其他细节；脸型、眼型和体型用上方选项指定，留“自动”则防雷同随机。";
   }
   if (!cfg.ready) {
     $("hint").textContent = "请先在终端运行 codex login 登录 ChatGPT，完成后点击右上角重检。";
@@ -449,6 +495,7 @@ function render(force = false) {
     ),
   );
   review.append(headRow);
+  if (s.spec_summary) review.append(node("p", s.spec_summary, "spec-line"));
 
   if (e?.scores?.length === 5) {
     const dims = node("div", "", "dims");
@@ -466,6 +513,41 @@ function render(force = false) {
       );
     });
     review.append(dims);
+  }
+
+  if (e?.issues?.length) {
+    const box = node("div", "", "issues");
+    for (const x of e.issues) box.append(node("p", x, "issue-line"));
+    review.append(box);
+  }
+  const facts = [];
+  if (e?.blind?.note) {
+    facts.push(`盲审：${e.blind.note}${e.blind.age ? `（看起来约 ${e.blind.age} 岁）` : ""}`);
+  }
+  if (e?.similar) {
+    facts.push(
+      "差异审查：" + e.similar.peers.map((n, k) => `${n} 相似度 ${e.similar.similarity[k]}`).join("、"),
+    );
+  }
+  if (e?.measure) {
+    facts.push(
+      `测量：头顶相差 ${e.measure.align_top_pct}% · 脚底相差 ${e.measure.align_bottom_pct}% · 人物占画面高 ${e.measure.height_pct}%`,
+    );
+  }
+  if (facts.length) {
+    const box = node("div", "", "facts");
+    for (const t of facts) box.append(node("span", t, "fact-chip"));
+    if (e.grid) {
+      const g = node("button", "查看测量网格");
+      g.type = "button";
+      g.onclick = () => {
+        $("big").src = pic(s.id, e.grid);
+        $("dialogCaption").textContent = `${s.name} · 测量网格`;
+        $("lightbox").showModal();
+      };
+      box.append(g);
+    }
+    review.append(box);
   }
 
   if (s.busy) {
@@ -528,6 +610,9 @@ function render(force = false) {
 
     for (const f of item.fatal || []) {
       act.append(node("span", f, "fatal-chip"));
+    }
+    if (item.issues?.length) {
+      act.append(node("span", `${item.issues.length} 项待修正`, "warn-chip"));
     }
     row.append(act, node("div", item.note));
     if (!isAccepted && item.fix) {
@@ -750,6 +835,59 @@ $("control").onclick = async () => {
 
 $("brief").oninput = updateCount;
 $("mode").onchange = modeChange;
+$("gender").onchange = () => renderTraits();
+$("traitsAuto").onclick = () =>
+  renderTraits(Object.fromEntries(Object.keys(cfg.traits).map((k) => [k, "auto"])));
+for (const id of ["spRender", "spFace", "spBody", "spChecks"]) $(id).oninput = syncStyleEdited;
+$("spReset").onclick = () => selectStyle(styleId);
+
+$("spSave").onclick = async () => {
+  const st = styleOf(styleId);
+  const typed = $("spName").value.trim();
+  const label = typed || (st.custom ? st.label : "");
+  if (!label) {
+    toast("请先填写新风格名称");
+    $("spName").focus();
+    return;
+  }
+  const cur = styleEdits() || {
+    render: st.render,
+    face: st.face,
+    body: st.body,
+    checks: st.checks || [],
+  };
+  $("spSave").disabled = true;
+  try {
+    const res = await api("styles", {
+      id: st.custom && !typed ? styleId : "",
+      base: st.custom ? "" : styleId,
+      label,
+      summary: st.summary || "",
+      family: st.family,
+      ...cur,
+    });
+    cfg.styles = res.styles;
+    selectStyle(res.id);
+    toast(`已保存风格「${label}」`);
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    $("spSave").disabled = false;
+  }
+};
+
+$("spDelete").onclick = async () => {
+  const st = styleOf(styleId);
+  if (!st.custom || !confirm(`确定删除自定义风格「${st.label}」吗？已生成的角色不受影响。`)) return;
+  try {
+    const res = await api(`styles/${styleId}/delete`, {});
+    cfg.styles = res.styles;
+    selectStyle(cfg.defaultStyle);
+    toast("已删除自定义风格");
+  } catch (err) {
+    toast(err.message);
+  }
+};
 
 $("view").onclick = () => {
   $("big").src = $("pic").src;
@@ -797,7 +935,14 @@ $("form").onsubmit = async (event) => {
       parent: $("mode").value === "expression" ? $("parent").value : "",
       threshold: Number($("threshold").value) || 90,
       retries: Number($("retries").value ?? 2),
+      style: styleId,
+      gender: $("gender").value,
+      age: $("age").value.trim() ? Number($("age").value) : null,
+      head_count: $("heads").value,
+      traits: currentTraits(),
     };
+    const edits = styleEdits();
+    if (edits) payload.style_prompt = edits;
     const { id } = await api("runs", payload);
     await refresh();
     select(id);
@@ -813,15 +958,21 @@ $("form").onsubmit = async (event) => {
 
 (async () => {
   cfg = await api("config");
+  for (const h of cfg.headCounts) $("heads").add(new Option(`${h} 头身`, h));
+  $("heads").value = "9";
+  $("age").min = cfg.ageRange[0];
+  $("age").max = cfg.ageRange[1];
+  for (const a of cfg.agents || []) {
+    $("agentList").append(node("li", `${a.name}：${a.model} · 推理 ${a.effort}`));
+  }
+  selectStyle(cfg.defaultStyle);
+  renderTraits();
   applyReadyState(cfg.ready);
 
   cfg.presets.forEach((p) => {
     const b = node("button");
     b.type = "button";
-    b.append(
-      node("b", `${p.age} 岁 · ${p.name}`),
-      node("span", p.tag || ""),
-    );
+    b.append(node("b", p.name), node("span", `${p.age} 岁 · ${p.tag || ""}`));
     b.onclick = () => {
       const keepTarget = activeTarget;
       preset({ ...p, target: keepTarget });

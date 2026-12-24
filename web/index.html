@@ -47,18 +47,69 @@
           <label for="name">角色名</label>
           <input id="name" maxlength="42" required placeholder="输入角色名称…" />
 
+          <div id="charFields">
+            <span class="field-title">风格</span>
+            <div id="styles" class="style-grid" role="radiogroup" aria-label="风格"></div>
+
+            <div class="triple">
+              <label for="gender">
+                性别
+                <select id="gender">
+                  <option value="auto">自动</option>
+                  <option value="female">女</option>
+                  <option value="male">男</option>
+                </select>
+              </label>
+              <label for="age">
+                年龄
+                <input id="age" type="number" min="18" max="80" placeholder="自动" />
+              </label>
+              <label for="heads">
+                头身比
+                <select id="heads"></select>
+              </label>
+            </div>
+
+            <div class="traits-head">
+              <span class="field-title">五官与体型</span>
+              <button type="button" id="traitsAuto" class="text-btn">全部设为自动</button>
+            </div>
+            <div id="traits" class="trait-grid"></div>
+            <small class="field-note">
+              “自动”按风格偏好随机选取，并避开同批次与同风格近期角色已用过的特征，减少撞脸。
+            </small>
+
+            <details id="stylePrompt">
+              <summary>风格提示词微调 <span class="pill tiny" id="styleEdited" hidden>已修改</span></summary>
+              <label for="spRender">渲染质感</label>
+              <textarea id="spRender" rows="4" maxlength="900"></textarea>
+              <label for="spFace">五官画法</label>
+              <textarea id="spFace" rows="5" maxlength="900"></textarea>
+              <label for="spBody">身体画法</label>
+              <textarea id="spBody" rows="2" maxlength="900"></textarea>
+              <label for="spChecks">审图要点（每行一条）</label>
+              <textarea id="spChecks" rows="3"></textarea>
+              <div class="sp-actions">
+                <input id="spName" maxlength="24" placeholder="新风格名称（另存时填写）" aria-label="新风格名称" />
+                <button type="button" id="spSave">另存为我的风格</button>
+                <button type="button" id="spReset">恢复默认</button>
+                <button type="button" id="spDelete" class="danger-ghost" hidden>删除此风格</button>
+              </div>
+              <small>修改只作用于本次生成；另存后会出现在风格列表里（保存在本机 user_styles.json）。</small>
+            </details>
+          </div>
+
           <label for="brief">
-            美术与体态描述
+            性格、配色与补充描述
             <small id="count">0 / 2200</small>
           </label>
           <textarea
             id="brief"
-            rows="8"
+            rows="5"
             maxlength="2200"
             required
-            placeholder="描述头身比、头型骨相、眼型五官、肤色气质与肌肉体态量级…"
+            placeholder="描述身份、性格、瞳色、肤色、唇色与其他细节…"
           ></textarea>
-          <div class="anchors" id="anchors" aria-label="差异化骨相与体态速填"></div>
 
           <label for="mode">生成方式</label>
           <select id="mode">
@@ -99,8 +150,9 @@
               </label>
             </div>
             <small>
-              首阶段将额外严审骨相与体型辨识度，防止退化为同款娃娃脸；返修耗尽时可人工精修或直接指定候选稿。
+              每张图会经过测量工具、审图总监、盲审员与差异审查员四道检查；返修耗尽时可人工精修或直接指定候选稿。
             </small>
+            <ul class="agent-list" id="agentList"></ul>
           </details>
 
           <button class="go" id="go" type="submit" disabled>

@@ -1,12 +1,14 @@
 ---
 name: galatea-character-studio
 description: >-
-  Generate high-appeal 2.5D/3D East Asian anime character orthographic 3-view
-  turnarounds (front A-pose, 40-degree 2.5D three-quarter, and 90-degree right
-  profile) with decoupled 9-head slender curvy proportions, progressive white
-  clay -> SSS skin -> streamlined muscle stages, independent VLM quality review,
-  and height-aligned front/3-4/side PNG slices for Blender or 3D modeling. Use
-  when the user asks to design or generate a character turnaround sheet, 2.5D
+  Generate anime character orthographic 3-view turnarounds (front A-pose,
+  40-degree three-quarter, 90-degree right profile) in a selectable style
+  (2.5D figure, Japanese anime toon, Korean semi-real, Chinese gacha toon, or a
+  user-saved custom style) with per-character face/eye/brow/nose/lip/body
+  traits, progressive white clay -> skin -> muscle stages, measured and blind
+  multi-agent review, anti-lookalike checks across characters, and
+  height-aligned front/3-4/side PNG slices for Blender or 3D modeling. Use when
+  the user asks to design or generate a character turnaround sheet, 2.5D
   white/clay base model, full-body skin/muscle reference, head 3-view, or
   orthographic blueprints for 3D character modeling.
 ---
@@ -15,37 +17,48 @@ description: >-
 
 ## Overview
 
-Orchestrates a durable LangGraph multi-stage character generation & independent visual review pipeline:
+A LangGraph workflow in which each role runs in its own isolated Codex session with only the tools it needs:
 
-- **Full-Body Pipeline (`--target body`, default, 3 stages)**:
-  1. `01 全身2.5D白模` (`clay`): Prompt-only zero-mask white clay sculpt + PCHIP decoupled 9-head proportion calibration (`~60%` slender legs, full uplifted bust, cinched wasp waist, lifted peach glutes S-curve, and H1/H2 `+16%~+24%` golden head-to-shoulder ratio).
-  2. `02 全身肌肤与五官` (`skin`): Locks onto Stage 1 white model; applies lineless 2.5D/3D SSS skin, subtractive anime nose/lips (zero nasolabial folds), and expressive anime eyes/brows/lashes.
-  3. `03 肌肉体态刻画` (`muscle`): Locks onto Stage 2; adds graceful planar/streamlined anatomical tension (collarbone hollows, ribcage hint, soft `11-line`川字马甲浅沟, toned slender limb planes).
-- **Head Pipeline (`--target head`, 4 stages)**: `骨相与五官` → `肌肤与唇色` → `虹膜与视线` → `眉睫与神态`.
+| Node | Role | Tools |
+| --- | --- | --- |
+| `parse` | 设定解析员: reads the brief into gender / age / traits the user left on `auto` | none |
+| `draw` | 画师: generates or edits the sheet | `image_gen` only |
+| `measure` | 测量工具 (code): three-view alignment, edge contact, percent-height grid | — |
+| `review` | 审图总监 scores against the spec + 盲审员 describes the image without seeing the brief | none |
+| `diversity` | 差异审查员: compares bone structure with same-batch / same-style characters | none |
+| `decide` | 调度 (code): gates, retries, best-candidate selection | — |
+
+Pipelines: `--target body` (default) `白模 → 肌肤与五官 → 肌肉体态`; `--target head` `骨相 → 肌肤 → 虹膜 → 眉睫`.
+Stage 1 is always generated from the prompt alone (never edits a template image).
 
 ## Preflight & Agent CLI Execution
 
-1. **Check environment & Codex login**:
+1. **Check environment, Codex login and per-role models**:
    ```bash
    .venv/bin/python cli.py --check --json
    ```
-2. **Generate character + Blender orthographic slices**:
+2. **List styles and trait options**:
+   ```bash
+   .venv/bin/python cli.py --list-styles
+   ```
+3. **Generate a character + Blender slices** (unspecified traits are drawn randomly while avoiding recent characters):
    ```bash
    .venv/bin/python cli.py \
-     --name "星汐" \
-     --target body \
-     --mode full \
-     --slices \
-     --json \
-     --prompt "24 岁星海领航员女性，9头身纤细修长沙漏比例，丰满高挺胸线、极细蜂腰、高翘蜜桃臀与修长仙女腿；精致瓜子小V脸，冰蓝色上扬猫系杏眼，清透冷白玉肌，柔美川字马甲浅影"
+     --name "星汐" --target body --style kr_semireal \
+     --gender female --age 24 --heads 9 \
+     --trait eye_shape=tareme --trait brow=flat --trait body_type=balanced \
+     --slices --json \
+     --prompt "24 岁星海领航员，冷静寡言。冰蓝色眼睛，冷白肤色，浅灰粉嘴唇。"
    ```
-3. **Refine a specific stage in-place**:
+4. **Refine a specific stage in place**:
    ```bash
-   .venv/bin/python cli.py --resume <RUN_ID> --stage 2 --fix "加强锁骨窝与柔美11字马甲浅沟" --slices --json
+   .venv/bin/python cli.py --resume <RUN_ID> --stage 2 --fix "加深锁骨窝与腹部浅沟" --slices --json
    ```
+
+Optional: point roles at different models with `GALATEA_JUDGE_MODEL`, `GALATEA_ARTIST_MODEL`, `GALATEA_PLANNER_MODEL` (and `*_EFFORT`).
 
 ## Additional References
 
-- Aesthetic laws & archetype matrix: [aesthetics.json](aesthetics.json)
+- Styles, trait options and body types: [styles.json](styles.json)
 - Stage prompts & acceptance gates: [stages.json](stages.json)
 - Studio & CLI overview: [README.md](README.md)

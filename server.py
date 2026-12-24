@@ -7,6 +7,7 @@ import re
 import shutil
 import sys
 import urllib.parse
+import uuid
 import webbrowser
 from typing import Literal
 
@@ -27,7 +28,8 @@ from artist import (
     refs_for,
     target_of,
 )
-from bridge import logged_in
+import spec as specmod
+from bridge import ROLES, logged_in, role_config
 from engine import (
     RUNS,
     accept_candidate,
@@ -83,6 +85,34 @@ class Spec(BaseModel):
     threshold: int = Field(default=90, ge=75, le=98)
     retries: int = Field(default=2, ge=0, le=5)
     parent: str = ""
+    style: str = Field(default=specmod.LIB["default_style"], max_length=40)
+    gender: Literal["auto", "female", "male"] = "auto"
+    age: int | None = Field(default=None, ge=specmod.MIN_AGE, le=specmod.MAX_AGE)
+    head_count: str = "9"
+    traits: dict[str, str] = Field(default_factory=dict)
+    style_prompt: dict[str, str | list[str]] | None = None
+
+    def character(self):
+        return {
+            "style": self.style,
+            "gender": self.gender,
+            "age": self.age,
+            "head_count": self.head_count,
+            "traits": self.traits,
+            "style_prompt": self.style_prompt,
+        }
+
+
+class StyleSpec(BaseModel):
+    id: str = Field(default="", max_length=40)
+    base: str = Field(default="", max_length=40)
+    label: str = Field(min_length=1, max_length=24)
+    summary: str = Field(default="", max_length=80)
+    family: str = "soft3d"
+    render: str = Field(min_length=1, max_length=900)
+    face: str = Field(min_length=1, max_length=900)
+    body: str = Field(min_length=1, max_length=900)
+    checks: list[str] | str = Field(default_factory=list)
 
 
 class RefineSpec(BaseModel):
@@ -111,11 +141,12 @@ def public(s):
         {k: v for k, v in e.items() if k not in ("hash", "prompt")} for e in s["events"]
     ]
     in_mem = s["id"] in jobs
-    active_status = s["status"] in ("queued", "reviewing", "deciding", "generating")
+    active_status = s["status"] in ("queued", "planning", "reviewing", "deciding", "generating")
     ext = (not in_mem) and active_status and locked(s["id"])
     data["external"] = ext
     data["busy"] = in_mem or ext
     data["has_base"] = (RUNS / s["id"] / "base.png").is_file()
+    data["spec_summary"] = specmod.summary(s["spec"])
     if not data["busy"] and active_status:
         data["status"] = "paused"
     return data
@@ -158,6 +189,29 @@ def config(refresh: bool = False):
         "presets": PRESETS,
         "pipelines": {t: [s["name"] for s in st] for t, st in PIPELINES.items()},
         "dimensions": DIMENSION_LABELS,
+        "styles": specmod.all_styles(),
+        "defaultStyle": specmod.LIB["default_style"],
+        "families": specmod.FAMILIES,
+        "traits": {
+            k: {
+                "label": v["label"],
+                "options": {
+                    oid: {
+                        "label": o["label"],
+                        "female_only": bool(o.get("female_only")),
+                        "male_ok": k != "body_type" or "male" in o,
+                    }
+                    for oid, o in v["options"].items()
+                },
+            }
+            for k, v in specmod.LIB["traits"].items()
+        },
+        "headCounts": specmod.HEAD_COUNTS,
+        "ageRange": [specmod.MIN_AGE, specmod.MAX_AGE],
+        "agents": [
+            {"role": r, "name": n, "model": role_config(r)["model"] or "Codex 默认", "effort": role_config(r)["effort"]}
+            for r, (n, _) in ROLES.items()
+        ],
         # Keep 'stages' with head stages for backward compatibility
         "stages": [s["name"] for s in STAGES],
     }
@@ -187,12 +241,34 @@ async def demo(request: Request):
         body = await request.json()
         if isinstance(body, dict) and body.get("target") in PIPELINES:
             target = body["target"]
-    return {
-        "ids": [
-            enqueue(create(p["brief"], "full", p["name"], 3, 90, target=target))
-            for p in PRESETS
-        ]
-    }
+    batch = uuid.uuid4().hex[:8]
+    ids = [
+        create(p["brief"], "full", p["name"], 3, 90, target=target, spec=preset_spec(p), batch=batch)
+        for p in PRESETS
+    ]
+    return {"ids": [enqueue(i) for i in ids]}
+
+
+def preset_spec(p):
+    return {k: p[k] for k in ("style", "gender", "age", "head_count", "traits") if k in p}
+
+
+@app.post("/api/styles")
+async def save_style(spec: StyleSpec):
+    try:
+        sid = specmod.save_user_style(spec.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"id": sid, "styles": specmod.all_styles()}
+
+
+@app.post("/api/styles/{sid}/delete")
+async def delete_style(sid: str):
+    try:
+        specmod.delete_user_style(sid)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"styles": specmod.all_styles()}
 
 
 @app.post("/api/runs")
@@ -209,10 +285,14 @@ async def start(spec: Spec):
             raise HTTPException(400, "原角色尚未完成")
         if target_of(parent) != spec.target:
             raise HTTPException(400, "原角色的创作对象（全身/头部）需与当前一致")
-    id = create(**spec.model_dump(exclude={"parent"}))
+    fields = spec.model_dump(include={"brief", "name", "target", "mode", "threshold", "retries"})
+    try:
+        id = create(**fields, spec=spec.character())
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
     if parent:
         shutil.copyfile(RUNS / parent["id"] / "final.png", RUNS / id / "base.png")
-        persist(load(id), parent=parent["id"])
+        persist(load(id), parent=parent["id"], spec=dict(parent["spec"], parsed=True))
     return {"id": enqueue(id)}
 
 
@@ -305,7 +385,13 @@ def image(id: str, name: str):
     if id == "sample" and name in ["0", "1", "2", "3"]:
         return FileResponse(REFS[int(name)])
     s = get(id)
-    allowed = {s["pending"], "final.png", "base.png", *[e["file"] for e in s["events"]]}
+    allowed = {
+        s["pending"],
+        "final.png",
+        "base.png",
+        *[e["file"] for e in s["events"]],
+        *[e["grid"] for e in s["events"] if e.get("grid")],
+    }
     if name not in allowed or not (RUNS / id / name).is_file():
         raise HTTPException(404)
     return FileResponse(RUNS / id / name)
