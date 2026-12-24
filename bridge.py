@@ -29,7 +29,9 @@ def role_config(role):
     tag = ROLES[role][1] if role in ROLES else ""
     model = os.getenv(f"GALATEA_{tag}_MODEL", "").strip() if tag else ""
     effort = os.getenv(f"GALATEA_{tag}_EFFORT", "").strip() if tag else ""
-    return {"model": model, "effort": effort if effort in EFFORTS else "low"}
+    # Reviewers think harder by default: review quality matters more than its extra cost.
+    default = "medium" if role == "judge" else "low"
+    return {"model": model, "effort": effort if effort in EFFORTS else default}
 
 
 def env(role=None):

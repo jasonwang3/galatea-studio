@@ -530,8 +530,9 @@ function render(force = false) {
     );
   }
   if (e?.measure) {
+    const headInfo = e.measure.head_pct ? ` · 裸颅占比 ${e.measure.head_pct}%` : "";
     facts.push(
-      `测量：头顶相差 ${e.measure.align_top_pct}% · 脚底相差 ${e.measure.align_bottom_pct}% · 人物占画面高 ${e.measure.height_pct}%`,
+      `测量：头顶相差 ${e.measure.align_top_pct}% · 脚底相差 ${e.measure.align_bottom_pct}% · 人物占高 ${e.measure.height_pct}%${headInfo}`,
     );
   }
   if (facts.length) {

@@ -80,7 +80,6 @@ async def blind_review(s, candidate: Path, grid: Path | None, kind: str) -> dict
             "图2是同一张图叠加了测量网格：绿色线是代码测出的头顶（0）和脚底（100），红线按全身高度每 5% 一条，左侧数字是百分比。"
         )
         fields += [
-            '"chin_pct": 正面视角下巴底部所在的百分比位置（可以是小数）',
             '"crotch_pct": 正面视角两腿分开处（胯底）所在的百分比位置（可以是小数）',
         ]
     prompt = f"""你是独立的图像观察员。你没有任何关于这张图的设定信息，只如实描述你看到的东西，不要猜测作者想要什么。
@@ -100,23 +99,24 @@ def compare_blind(spec: dict, blind: dict, kind: str, target: str) -> list:
     if not blind:
         return []
     issues = []
-    if blind.get("gender") in ("female", "male") and blind["gender"] != spec["gender"]:
-        want = "女性" if spec["gender"] == "female" else "男性"
-        issues.append(f"盲审：看起来不像{want}，请强化{want}的骨相与体型特征。")
-    keys = ["face_shape", "eye_shape"] + (["body_type"] if target == "body" else [])
-    for key in keys:
-        seen, want = blind.get(key), spec["traits"][key]
-        if seen in specmod.LIB["traits"][key]["options"] and seen != want and seen not in specmod.NEAR[key][want]:
-            label = specmod.LIB["traits"][key]["label"]
-            issues.append(
-                f"盲审：{label}被看成「{specmod.label_of(key, seen)}」，规格是「{specmod.label_of(key, want)}」。请按规格重塑：{specmod.trait_text(spec, key)}。"
-            )
-    age = blind.get("age")
-    if isinstance(age, (int, float)):
-        if spec["age"] >= 26 and age < spec["age"] - 8:
-            issues.append(f"盲审：外观像 {int(age)} 岁，比设定的 {spec['age']} 岁年轻太多，请增加成熟感（脸型、眼神与五官比例）。")
-        if spec["age"] <= 20 and age > spec["age"] + 8:
-            issues.append(f"盲审：外观像 {int(age)} 岁，比设定的 {spec['age']} 岁成熟太多，请增加年轻感。")
+    if kind in ("shape", "both"):
+        if blind.get("gender") in ("female", "male") and blind["gender"] != spec["gender"]:
+            want = "女性" if spec["gender"] == "female" else "男性"
+            issues.append(f"盲审：看起来不像{want}，请强化{want}的骨相与体型特征。")
+        keys = ["face_shape", "eye_shape"] + (["body_type"] if target == "body" else [])
+        for key in keys:
+            seen, want = blind.get(key), spec["traits"][key]
+            if seen in specmod.LIB["traits"][key]["options"] and seen != want and seen not in specmod.NEAR[key][want]:
+                label = specmod.LIB["traits"][key]["label"]
+                issues.append(
+                    f"盲审：{label}被看成「{specmod.label_of(key, seen)}」，规格是「{specmod.label_of(key, want)}」。请按规格重塑：{specmod.trait_text(spec, key)}。"
+                )
+        age = blind.get("age")
+        if isinstance(age, (int, float)):
+            if spec["age"] >= 26 and age < spec["age"] - 8:
+                issues.append(f"盲审：外观像 {int(age)} 岁，比设定的 {spec['age']} 岁年轻太多，请增加成熟感（脸型、眼神与五官比例）。")
+            if spec["age"] <= 20 and age > spec["age"] + 8:
+                issues.append(f"盲审：外观像 {int(age)} 岁，比设定的 {spec['age']} 岁成熟太多，请增加年轻感。")
     if kind in ("render", "both"):
         fam = spec["style"].get("family")
         if blind.get("family") in specmod.FAMILIES and fam in specmod.FAMILIES and blind["family"] != fam:
@@ -125,17 +125,23 @@ def compare_blind(spec: dict, blind: dict, kind: str, target: str) -> list:
             )
     if target == "body" and kind in ("shape", "both"):
         prof = specmod.profile(spec)
-        chin, crotch = blind.get("chin_pct"), blind.get("crotch_pct")
-        head_target = prof["bare_head_frac"] * 100
-        if isinstance(chin, (int, float)) and 3 < chin < 40:
-            if chin > head_target * 1.25:
-                issues.append(f"测量：下巴在全身高度 {chin:.0f}% 处，头部偏大（目标约 {head_target:.0f}%）。")
-            elif chin < head_target * 0.8:
-                issues.append(f"测量：下巴在全身高度 {chin:.0f}% 处，头部偏小（目标约 {head_target:.0f}%）。")
+        crotch = blind.get("crotch_pct")
         crotch_target = (1 - prof["leg_ratio"]) * 100
         if isinstance(crotch, (int, float)) and 20 < crotch < 80 and crotch > crotch_target + 7:
             issues.append(f"测量：胯底在全身高度 {crotch:.0f}% 处，腿偏短（目标约 {crotch_target:.0f}% 或更高）。")
     return issues
+
+
+def head_issues(spec: dict, measure) -> list:
+    """Code-measured bare-head size versus the spec (body sheets only)."""
+    if not measure or not measure.get("head_pct"):
+        return []
+    got, want = measure["head_pct"], specmod.profile(spec)["bare_head_frac"] * 100
+    if got < want * 0.88:
+        return [f"测量工具：裸颅只占全身 {got:.1f}%，头部偏小（目标约 {want:.1f}%）。"]
+    if got > want * 1.18:
+        return [f"测量工具：裸颅占全身 {got:.1f}%，头部偏大（目标约 {want:.1f}%）。"]
+    return []
 
 
 # ---------- 差异审查员 ----------

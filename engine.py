@@ -18,7 +18,7 @@ from langgraph.graph import END, START, StateGraph
 from PIL import Image
 
 import spec as specmod
-from agents import DIVERSITY_LIMIT, blind_review, compare_blind, diversity_review, parse_brief
+from agents import DIVERSITY_LIMIT, blind_review, compare_blind, diversity_review, head_issues, parse_brief
 from artist import (
     DEFAULT_TARGET,
     PIPELINES,
@@ -273,6 +273,8 @@ async def inspect_image(state: Run):
     else:
         issues += layout_issues(probe.get("measure"))
         kind = blind_kind(s)
+        if target == "body" and kind in ("shape", "both"):
+            issues += head_issues(s["spec"], probe.get("measure"))
         grid = Path(s["dir"]) / probe["grid"] if probe.get("grid") else None
 
         async def observe(job):
@@ -420,7 +422,12 @@ def decide(state: Run):
     ]
     best_pair = max(
         valid,
-        key=lambda pair: (_meets_quality_gate(s, pair[1]), pair[1]["score"], pair[0]),
+        key=lambda pair: (
+            _meets_quality_gate(s, pair[1]),
+            not pair[1].get("issues"),
+            pair[1]["score"],
+            pair[0],
+        ),
         default=None,
     )
     best = best_pair[1] if best_pair else None

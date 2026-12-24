@@ -213,6 +213,7 @@ def measure_text(m):
         f"三视图头顶相差 {m['align_top_pct']}%、脚底相差 {m['align_bottom_pct']}%（3% 以内为对齐）；"
         f"人物高度占画面 {m['height_pct']}%；{'有' if m['touches_edge'] else '没有'}贴边；"
         f"三个视角{'已' if m['views_separated'] else '没有'}分开。"
+        + (f"正面裸颅（头顶到下巴）占全身 {m['head_pct']}%。" if m.get("head_pct") else "")
     )
 
 

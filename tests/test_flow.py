@@ -363,11 +363,13 @@ class Workflow(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(s["accepted"]["0"], first["file"])
         self.assertEqual(self.blind.await_count, 3)  # clay x2 (shape) + skin (render); muscle has no blind step
 
-        # Proportion readings from the measurement grid
+        # Proportion readings: code-measured head_pct + grid-read crotch_pct
         sp = engine.load(j)["spec"]
-        self.assertTrue(any("头部偏大" in x for x in agents.compare_blind(sp, {"chin_pct": 30}, "shape", "body")))
+        self.assertTrue(any("头部偏大" in x for x in agents.head_issues(sp, {"head_pct": 30.0})))
+        self.assertTrue(any("头部偏小" in x for x in agents.head_issues(sp, {"head_pct": 9.0})))
+        self.assertEqual(agents.head_issues(sp, {"head_pct": 13.2}), [])
         self.assertTrue(any("腿偏短" in x for x in agents.compare_blind(sp, {"crotch_pct": 60}, "shape", "body")))
-        self.assertEqual(agents.compare_blind(sp, {"chin_pct": 13.5, "crotch_pct": 40}, "shape", "body"), [])
+        self.assertEqual(agents.compare_blind(sp, {"crotch_pct": 40}, "shape", "body"), [])
 
         # Code measurement of a real-size sheet: aligned passes, shifted view is flagged
         def sheet(shift=0):

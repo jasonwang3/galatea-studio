@@ -70,9 +70,11 @@ def measure_sheet(png_bytes: bytes):
     bots = [v["bottom"] for v in views]
     fig_h = max(1, sum(b - t for t, b in zip(tops, bots)) / 3)
     edge = min(tops) <= 3 or max(bots) >= h - 4 or col[0] > 0 or col[-1] > 0
+    marks = landmarks(mask, scale)
     return {
         "size": [w, h],
         "views": views,
+        "head_pct": round(head_fraction(marks) * 100, 1) if marks else None,
         "top": min(tops),
         "bottom": max(bots),
         "align_top_pct": round((max(tops) - min(tops)) / fig_h * 100, 1),
@@ -168,115 +170,114 @@ def _pchip(x_nodes, y_nodes, xq):
     return y_nodes[-1]
 
 
+def landmarks(mask, scale):
+    """Per-view head top, foot bottom, head center x and neck row (full-resolution pixels)."""
+    mw, mh = mask.size
+    mp = mask.load()
+    col = [sum(1 for y in range(0, mh, 2) if mp[x, y]) for x in range(mw)]
+
+    def valley(cx):
+        span = int(mw * 0.1)
+        return min(range(max(1, cx - span), min(mw - 1, cx + span)), key=lambda x: (col[x], abs(x - cx)))
+
+    cuts = [0, valley(mw // 3), valley(2 * mw // 3), mw]
+    views = []
+    for x0, x1 in zip(cuts, cuts[1:]):
+        rows = [y for y in range(mh) if sum(1 for x in range(x0, x1) if mp[x, y]) >= 2]
+        if len(rows) < mh * 0.4:
+            return None
+        top, bot = rows[0], rows[-1]
+        fig_h = bot - top
+        xs = [x for y in range(top, top + max(3, int(fig_h * 0.03))) for x in range(x0, x1) if mp[x, y]]
+        cx = (min(xs) + max(xs)) // 2
+
+        def width(y):
+            if not mp[cx, y]:
+                return 0
+            left = cx
+            while left > x0 and mp[left - 1, y]:
+                left -= 1
+            right = cx
+            while right < x1 - 1 and mp[right + 1, y]:
+                right += 1
+            return right - left + 1
+
+        widths = {y: width(y) for y in range(top, top + int(fig_h * 0.26))}
+        head_y = max(range(top, top + int(fig_h * 0.12)), key=lambda y: widths[y])
+        neck_rows = [y for y in range(head_y, top + int(fig_h * 0.26)) if widths[y] > 0]
+        if not neck_rows:
+            return None
+        neck = min(neck_rows, key=lambda y: (widths[y], y))
+        views.append(
+            {
+                "x0": int(x0 / scale),
+                "x1": int(x1 / scale),
+                "top": int(top / scale),
+                "bottom": int(bot / scale),
+                "cx": cx / scale,
+                "neck": int(neck / scale),
+            }
+        )
+    return views
+
+
+def head_fraction(views) -> float:
+    """Front-view bare-head height (crown to chin) as a fraction of figure height."""
+    f = views[0]
+    return max(0.0, (f["neck"] - f["top"]) / max(1, f["bottom"] - f["top"]) - 0.008)
+
+
 def calibrate_body_clay(png_bytes: bytes, prof: dict) -> bytes:
-    """
-    Gently calibrate Stage 0 full-body white models onto the decoupled 9-head glamour curve:
-    - Enforces long 60% slender leg-to-torso vertical distribution (fixing diffusion 7.2-head stocky prior)
-    - Adjusts bare-head size smoothly around mid-neck to match the H1/H2 golden head-to-shoulder target
-      without warping outstretched A-pose arms.
-    Skips synthetic small test images automatically.
+    """Resize the bare head of a white model to the target head fraction, keeping feet and crown in place.
+
+    Diffusion models draw bare heads too small for long-legged anime bodies. The head is scaled
+    uniformly around each view's head center; the body below the neck is only compressed vertically
+    (no horizontal change below the neck, so arms, hands and shoulders are never sheared).
+    Skips images that are too small or cannot be measured.
     """
     with Image.open(io.BytesIO(png_bytes)) as raw_im:
         w, h = raw_im.size
         if w < 900 or h < 600:
             return png_bytes
         im = raw_im.convert("RGB")
+    views = landmarks(*silhouette(im))
+    if not views:
+        return png_bytes
+    top = min(v["top"] for v in views)
+    bot = max(v["bottom"] for v in views)
+    chin_o = head_fraction(views)
+    if not 0.05 < chin_o < 0.25:
+        return png_bytes
+    target = prof["bare_head_frac"]
+    ratio = max(0.85, min(1.45, target / chin_o))
+    if abs(ratio - 1) < 0.04:
+        return png_bytes
+    out = _warp_head(im, views, top, bot, chin_o, ratio)
+    # The neck blend shifts the measured landmark slightly: re-measure once and correct.
+    again = landmarks(*silhouette(out))
+    if again:
+        got = head_fraction(again)
+        if got > 0 and abs(got / target - 1) > 0.03:
+            ratio = max(0.85, min(1.45, ratio * target / got))
+            out = _warp_head(im, views, top, bot, chin_o, ratio)
+    buf = io.BytesIO()
+    out.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
+
+
+def _warp_head(im, views, top, bot, chin_o, ratio):
+    """Scale the head by `ratio` around each view's head center and compress the body vertically to fit."""
+    w, h = im.size
+    fig_h = bot - top
+    chin_t = chin_o * ratio
+    body = (1 - chin_o) / (1 - chin_t)
+    u_targ = [0.0, chin_t, 0.55, 1.0]
+    u_orig = [0.0, chin_o, chin_o + (0.55 - chin_t) * body, 1.0]
+    neck_end = chin_t + 0.025
 
     px = im.load()
-    corners = [px[6, 6], px[w - 7, 6], px[6, h - 7], px[w - 7, h - 7]]
-    bg = tuple(sum(c[ch] for c in corners) // 4 for ch in range(3))
-
-    # Measure front-view vertical bounds & neck constriction
-    fg_rows = []
-    for y in range(h):
-        xs = [
-            x
-            for x in range(16, w // 3 - 16)
-            if sum(abs(px[x, y][c] - bg[c]) for c in range(3)) > 26
-        ]
-        if xs:
-            fg_rows.append((y, xs[0], xs[-1]))
-    if len(fg_rows) < int(h * 0.55):
-        return png_bytes
-
-    top_y, bot_y = fg_rows[0][0], fg_rows[-1][0]
-    orig_h = bot_y - top_y
-    if orig_h < int(h * 0.60):
-        return png_bytes
-
-    # Locate true empty-background vertical valleys between the 3 views
-    def find_valley(center_x: int) -> int:
-        span = int(w * 0.09)
-        best_x, best_e = center_x, float("inf")
-        for x in range(center_x - span, center_x + span + 1, 2):
-            e = sum(
-                sum(abs(px[x, y][c] - bg[c]) for c in range(3))
-                for y in range(0, h, 6)
-                if sum(abs(px[x, y][c] - bg[c]) for c in range(3)) > 24
-            )
-            score = e + abs(x - center_x) * 0.2
-            if score < best_e:
-                best_e, best_x = score, x
-        return best_x
-
-    cut1 = find_valley(w // 3)
-    cut2 = find_valley((2 * w) // 3)
-    col_bounds = [(0, cut1), (cut1, cut2), (cut2, w)]
-
-    # Locate head centers for all 3 views
-    centers = []
-    for x0, x1 in col_bounds:
-        xs_all = []
-        for y in range(top_y + 12, top_y + int(orig_h * 0.11)):
-            xs = [
-                x
-                for x in range(x0 + 8, x1 - 8)
-                if sum(abs(px[x, y][c] - bg[c]) for c in range(3)) > 26
-            ]
-            if xs:
-                xs_all.append((xs[0] + xs[-1]) / 2.0)
-        if not xs_all:
-            return png_bytes
-        centers.append(sum(xs_all) / len(xs_all))
-
-    # Estimate neck narrowest row & chin fraction on front view
-    cx0 = int(centers[0])
-    neck_rows = []
-    for y in range(top_y + int(orig_h * 0.095), top_y + int(orig_h * 0.20)):
-        xs = [
-            x
-            for x in range(max(10, cx0 - 75), min(cut1 - 10, cx0 + 75))
-            if sum(abs(px[x, y][c] - bg[c]) for c in range(3)) > 26
-        ]
-        if xs:
-            neck_rows.append((y, xs[-1] - xs[0]))
-    if not neck_rows:
-        return png_bytes
-    neck_y, _ = min(neck_rows, key=lambda t: t[1])
-    chin_y = min(top_y + int(orig_h * 0.175), max(top_y + int(orig_h * 0.095), neck_y - 2))
-    u_chin_orig = (chin_y - top_y) / orig_h
-    u_chin_targ = prof["bare_head_frac"]
-
-    u_orig = [0.0, u_chin_orig, u_chin_orig + 0.045, 0.285, 0.395, 0.505, 0.748, 1.0]
-    hip_targ = 1.0 - prof["leg_ratio"] + 0.015
-    u_targ = [
-        0.0,
-        u_chin_targ,
-        u_chin_targ + 0.044,
-        u_chin_targ + 0.124,
-        u_chin_targ + 0.208,
-        hip_targ,
-        0.696,
-        1.0,
-    ]
-
-    head_xy_scale = max(0.85, min(1.22, u_chin_targ / u_chin_orig))
-    # Transition strictly inside the narrow neck BEFORE shoulders flare out; gx == 1.0 everywhere below neck!
-    u_neck_end = u_chin_targ + 0.024
-    targ_top = max(36, int(h * 0.045))
-    targ_bot = min(h - 36, int(h * 0.955))
-    targ_h = targ_bot - targ_top
-
+    corners = [px[2, 2], px[w - 3, 2], px[2, h - 3], px[w - 3, h - 3]]
+    bg = tuple(sum(c[k] for c in corners) // 4 for k in range(3))
     out = Image.new("RGB", (w, h), bg)
     out_px = out.load()
 
@@ -285,46 +286,36 @@ def calibrate_body_clay(png_bytes: bytes, prof: dict) -> bytes:
             return bg
         x0, y0 = int(sx), int(sy)
         fx, fy = sx - x0, sy - y0
-        c00, c10, c01, c11 = (
-            px[x0, y0],
-            px[x0 + 1, y0],
-            px[x0, y0 + 1],
-            px[x0, y0 + 1],
-        )
+        c00, c10, c01, c11 = px[x0, y0], px[x0 + 1, y0], px[x0, y0 + 1], px[x0 + 1, y0 + 1]
         return tuple(
             int(
-                round(
-                    c00[ch] * (1 - fx) * (1 - fy)
-                    + c10[ch] * fx * (1 - fy)
-                    + c01[ch] * (1 - fx) * fy
-                    + c11[ch] * fx * fy
-                )
+                c00[k] * (1 - fx) * (1 - fy)
+                + c10[k] * fx * (1 - fy)
+                + c01[k] * (1 - fx) * fy
+                + c11[k] * fx * fy
+                + 0.5
             )
-            for ch in range(3)
+            for k in range(3)
         )
 
     for y in range(h):
-        u = (y - targ_top) / targ_h
-        uo = _pchip(u_targ, u_orig, u)
-        sy = top_y + uo * orig_h
-        if u >= u_neck_end:
-            # Zero horizontal shear from shoulders to toes — impossible to split wrists, fingers, or shoulders!
+        u = (y - top) / fig_h
+        if u < 0:
+            sy = top + u * fig_h / ratio  # above the crown: keep the background continuous
+        else:
+            sy = top + _pchip(u_targ, u_orig, min(u, 1.0)) * fig_h + max(0.0, u - 1.0) * fig_h
+        if u >= neck_end:
             for x in range(w):
                 out_px[x, y] = sample(float(x), sy)
             continue
-        if u <= u_chin_targ:
-            gx = head_xy_scale
+        if u <= chin_t:
+            gx = ratio
         else:
-            t = (u - u_chin_targ) / (u_neck_end - u_chin_targ)
-            s = t * t * (3 - 2 * t)
-            gx = head_xy_scale * (1 - s) + 1.0 * s
-
-        for (x_start, x_end), cx_k in zip(col_bounds, centers):
-            for x in range(x_start, x_end):
-                sx = cx_k + (x - cx_k) / gx
-                if x_start <= sx < x_end:
-                    out_px[x, y] = sample(sx, sy)
-
-    buf = io.BytesIO()
-    out.save(buf, format="PNG", optimize=True)
-    return buf.getvalue()
+            t = (u - chin_t) / (neck_end - chin_t)
+            gx = ratio + (1.0 - ratio) * t * t * (3 - 2 * t)
+        for v in views:
+            cx = v["cx"]
+            for x in range(v["x0"], v["x1"]):
+                sx = cx + (x - cx) / gx
+                out_px[x, y] = sample(sx, sy) if v["x0"] <= sx < v["x1"] else bg
+    return out
