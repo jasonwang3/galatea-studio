@@ -312,16 +312,6 @@ def pinna_pigment(guide, positions, labels, normals, faces, fit):
             t0=(crown-y[local])/height
             fold=np.exp(-((t0-.987-.31*(u0-.72))/.076)**2-((u0-.76)/.24)**2)
             color[local]*=1-fold[:,None]*np.array([.22,.38,.26])
-        if getattr(guide,"trace_ear",False) and getattr(guide,"profile_chart",None):
-            from static_registration import ear_edge
-            from static_kernel import outline
-            ink=outline(guide)
-            if ink:
-                trace=ear_edge(u,t,root[index])*np.clip((sign*normals[index,0]+.30)*2,0,1)
-                if np.any(trace>.5):
-                    guide.edge_samples[side]=int(np.sum(trace>.5))
-                pigment=(np.asarray(ink)/np.maximum(1,guide.skin))**2.2
-                color[index] -= (.98*trace[:,None])*np.maximum(0,color[index]-pigment)
     return color
 
 

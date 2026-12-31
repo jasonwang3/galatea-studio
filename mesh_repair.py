@@ -747,10 +747,6 @@ def rebuild(doc, data, add_buffer, fit, detail=False, lip_join=False, lip_planes
             pieces, fit.get(key, 1), label == "Shorts", digits, fit if unified else None
         )
         if unified:
-            if lip_planes and lip_join:
-                import static_registration as registration
-                stats["lip_planes"]=registration.lip_planes(v,np.repeat(names,counts),
-                    trace=lip_planes if isinstance(lip_planes,dict) else None)
             stats["posterior_shift_mm"] = posterior_profile(v, f, counts, names, fit)
             v, f, counts, stats["ear_seams"] = repair_ear_seams(v, f, counts, names)
             import neck_join

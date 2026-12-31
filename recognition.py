@@ -740,9 +740,6 @@ class Guide:
                         w = limit((.30 - arc) / .10, 0, 1)
                         weight = (1-jaw) * float(arc < .25) + jaw * w*w*(3-2*w)
                         trial[i] = (x, z + blend * (shift*weight))
-        if chin_trials:
-            from static_joint import choose_chin_seam
-            self.chin_seam = choose_chin_seam(chin_trials)
 
     def deformation(self, name, y, params, fit):
         sx = sz = 1
@@ -940,10 +937,7 @@ class Guide:
             diffuse,
         )
         decal = Image.composite(self.head, base, opacity)
-        if getattr(self, "profile_chart", None):
-            from static_registration import bake_chart
-            decal = bake_chart(decal, self)
-        elif (look:=getattr(self,"surface_look",None)) and look["eyes"]:
+        if (look:=getattr(self,"surface_look",None)) and look["eyes"]:
             # Keep the side eye in its own unused atlas region. Do not alter front UVs.
             side=self.faces[2]
             x,y,h=side.cx/self.hs,side.top/self.hs,side.height*self.chin/self.hs

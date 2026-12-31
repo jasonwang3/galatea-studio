@@ -435,50 +435,6 @@ def loft(
     if name == "Face" and guide and (guide.toon or detail):
         if guide.toon:
             fair_temples(sections, guide, fit)
-        if getattr(guide, "face_outline", None) is not None:
-            import face_shape
-            face_shape.refine(sections, guide.face_outline, fit)
-            if detail and guide.toon:
-                from static_relief import orbital_blend
-                orbital_blend(sections,fit)
-                face_shape.fit_static_outline(sections,guide.face_outline,fit)
-            if detail:
-                face_shape.refine_profiles(sections, guide.face_outline, fit)
-                if (not guide.toon and getattr(guide, "static_registration", False)
-                        and getattr(guide, "chin_columns", None)):
-                    from static_joint import fit_chin
-                    guide.chin_proof = fit_chin(
-                        sections, guide.face_outline, fit, guide.chin_columns)
-        if guide.toon and getattr(guide, "static_registration", False):
-            fair_brow(sections)
-            if detail:
-                fair_lateral_orbit(sections)
-                if getattr(guide,"face_outline",None) is not None:
-                    face_shape.protect_orbit(sections,fit)
-                    if program := getattr(guide, "research_methods", {}).get("orbit"):
-                        from static_research import orbit
-                        guide.research_metrics["orbit"] = orbit(sections, program)
-                    from static_relief import reconstruct_cheek
-                    reconstruct_cheek(sections)
-                    from static_joint import solve
-                    guide.joint_proof = solve(sections,guide.face_outline,fit,
-                        lip_join=bool(getattr(guide,"profile_chart",None)),
-                        limits=getattr(guide,"outline_limits",None))
-        if (detail and getattr(guide,"static_registration",False)
-                and getattr(guide,"face_outline",None) is not None
-                and getattr(guide,"section_target",None)):
-            from static_joint import match_planes
-            guide.section_proof=match_planes(sections,guide.section_target,fit)
-        if (detail and getattr(guide,"static_registration",False)
-                and getattr(guide,"face_outline",None) is not None
-                and getattr(guide,"brow_target",None)):
-            import brow_profile
-            eye=Orbit(guide,fit)
-            # Protect both contributors to each interpolated lid support,
-            # including the full thickness of the superior rim.
-            first=min(row for _,_,row in rim_rows(eye,fit,True))
-            top=19+(first-19)*guide.hh/128-2.29
-            guide.brow_proof=brow_profile.fit(sections,guide.brow_target,fit,upper_limit=top)
     if temples is not None:
         if name == "Face":
             temples.extend(
@@ -1563,9 +1519,6 @@ def reliefs(guide, fit, temples):
             )
         yield transverse("FaceVermilion" if upper else "FaceLip", arc)
     wing = None
-    if guide.toon and not guide.portrait and getattr(guide, "wing_evidence", False):
-        from face_fit import lash_support
-        wing = lash_support(guide)
     # Registered portraits already project the entire lash onto the eyelid.
     # Add a separate lash only with independent multi-view support for its tip.
     if wing or (guide.toon and not eye.join and "lash_w" in guide.portrait and "spacing" in guide.portrait):
@@ -1754,30 +1707,12 @@ def finish_glb(raw, fit, guide, report):
     from mesh_repair import rebuild, tangent_frame
 
     report["topology"] = rebuild(doc, data, add_buffer, fit, getattr(guide, "static_detail", False), bool(getattr(guide, "profile_chart", None)), getattr(guide,"lip_planes",False))
-    if guide.toon and getattr(guide, "static_detail", False) and getattr(guide, "static_registration", False):
-        import lid_registration
-        report["lid_registration"] = lid_registration.fit(doc, data, guide.bone.get("temporal_lower"))
     texture = guide.material(fit)
     img = add_buffer(texture)
-    if look:=getattr(guide,"surface_look",None):
-        import portrait_look
-        extra=doc.setdefault("extras",{})
-        extra.update(galateaStyle=look["id"],portraitLook=look,neckSkin=list(map(float,guide.skin)))
-        if look["ink"]:
-            extra["portraitInk"]=look["ink"]
-        if chart:=portrait_look.profile(guide,doc,data):
-            extra["portraitUV"]=chart
     if guide.toon:
         doc.setdefault("extras", {})["galateaStyle"] = "jp_anime"
         if getattr(guide, "static_detail", False):
-            # Shared skin lighting at the boundary of the portrait atlas.
             doc["extras"]["neckSkin"] = list(map(float,guide.skin))
-            if span := getattr(guide,"smile_span",None):
-                doc["extras"].update(smileSpan=span, oralProjection=2)
-            if getattr(guide,"static_registration",False):
-                import static_kernel
-                if ink := static_kernel.outline(guide):
-                    doc["extras"]["portraitInk"]=ink
         marks = guide.portrait
         if getattr(guide, "static_detail", False) and not marks:
             marks = getattr(guide, "core_target", None) or {}
@@ -1796,47 +1731,6 @@ def finish_glb(raw, fit, guide, report):
                 ],
                 "unit": [guide.head_height / width, guide.head_height / height],
             }
-            if getattr(guide, "core_target", None) and getattr(guide,"static_detail",False):
-                side = getattr(guide,"side_core",None)
-                if side:
-                    # Register the projected pigment to the actual corneal apex.
-                    # Mesh positions are in metres with Y up, Z anterior.
-                    by_name = {m["name"]:m for m in doc["meshes"]}
-                    def positions(name):
-                        attrs = by_name[name]["primitives"][0]["attributes"]
-                        return doc["accessors"][attrs["POSITION"]]
-                    eye = positions("Eye_L")
-                    # The face mesh includes the neck and torso after welding.
-                    from mesh_repair import attribute
-                    unified = by_name["Face"]
-                    regions = unified["extras"]["regions"]
-                    start = sum(list(regions.values())[:list(regions).index("Face")])
-                    idx = unified["primitives"][0]["attributes"]["POSITION"]
-                    levels = attribute(doc,data,idx)[start:start+regions["Face"],1]
-                    size = float(levels.max()-levels.min())
-                    del levels
-                    doc["extras"]["portraitUV"].update(
-                        coreDepth=float(eye["max"][2])/size, coreSpan=side)
-                    if chart := getattr(guide,"profile_chart",None):
-                        doc["extras"]["portraitUV"].update(profileChart=chart)
-                        if getattr(guide,"landmarks",None):
-                            doc["extras"]["portraitUV"]["jaw"]=guide.landmarks["jaw"]
-                            if getattr(guide,"side_lip",None):
-                                doc["extras"]["portraitUV"]["lipChart"]=guide.side_lip["uv"]
-                    if curve := getattr(guide,"profile_curve",None):
-                        doc["extras"]["portraitUV"].update(fringe=curve,revision=2)
-                        if getattr(guide,"optical_axis",None) is not None:
-                            doc["extras"]["portraitUV"].update(revision=3,axisShift=guide.optical_axis)
-                            if getattr(guide,"arc_fit",False):
-                                doc["extras"]["portraitUV"]["arcFit"]=True
-            mapping = doc["extras"]["portraitUV"]
-            if (getattr(guide, "static_detail", False) and
-                    "profileChart" not in mapping and "fringe" not in mapping):
-                from face_fit import temple_limits
-                if limits := temple_limits(texture, mapping):
-                    # A clean strip alone does not prove a folded projection.
-                    # The neutral reviewer trials each side before enabling it.
-                    report["temple_limits"] = limits
 
     doc["images"] = [{"name": "Portrait", "bufferView": img, "mimeType": "image/png"}]
     doc["textures"] = [{"source": 0}]
@@ -1865,14 +1759,6 @@ def finish_glb(raw, fit, guide, report):
                 lift_arch(
                     doc, data, attrs, pos, start, view.get("byteStride", 12), fit, guide
                 )
-                if getattr(guide, "foot_target", None):
-                    from static_registration import fit_sole
-                    from mesh_repair import attribute
-                    coords=attribute(doc,data,attrs["POSITION"])
-                    guide.foot_proof[name]=fit_sole(coords, attribute(doc,data,attrs["NORMAL"]),
-                                                    guide.foot_target, 1.7)
-                    pos.update(min=coords.min(axis=0).tolist(),max=coords.max(axis=0).tolist())
-                    del coords
             buf = bytearray()
             zones=mesh.get("extras",{}).get("regions",{})
             skin="Face" in zones
@@ -1966,9 +1852,15 @@ def pack_portrait(doc, data):
 
 
 def sculta():
-    binary = Path(__file__).resolve().parent / "bin/sculta"
-    if binary.is_file():
-        return binary
+    candidates = [
+        Path(__file__).resolve().parent / "bin/sculta",
+        Path.home() / ".local/bin/sculta",
+        Path("/opt/homebrew/bin/sculta"),
+        Path("/usr/local/bin/sculta"),
+    ]
+    for binary in candidates:
+        if binary.is_file():
+            return binary
     path = shutil.which("sculta")
     if not path:
         raise ValueError("没有找到 Sculta，请检查应用是否完整")

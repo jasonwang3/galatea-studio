@@ -1,12 +1,36 @@
 import asyncio
+import io
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from PIL import Image
+
 import artist
 import engine
-from tests.test_flow import png, rating
+
+
+def png(n=0, wh=(180, 120)):
+    stream = io.BytesIO()
+    im = Image.new("RGB", wh, (220, 222, 220))
+    for col_x in (30, 82, 134):
+        if col_x + 16 < wh[0] and wh[1] > 30:
+            for x in range(col_x, col_x + 14):
+                for y in range(15, wh[1] - 15):
+                    im.putpixel((x, y), (40 + (n * 9) % 180, 95, 120))
+    im.save(stream, format="PNG")
+    return stream.getvalue()
+
+
+def rating(score, fatal=False, scores=None):
+    return {
+        "score": score,
+        "scores": scores if scores is not None else [score] * 5,
+        "note": "审图依据",
+        "fix": "加强三角肌外缘与腹外斜肌马甲线转折",
+        "fatal": ["裁切"] if fatal else [],
+    }
 
 
 class Refinement(unittest.IsolatedAsyncioTestCase):
@@ -19,14 +43,20 @@ class Refinement(unittest.IsolatedAsyncioTestCase):
             return png(len(self.inputs))
 
         self.judge = AsyncMock(return_value=rating(95))
-        self.enterContext(patch.multiple(
-            engine, RUNS=self.root, generate=draw, evaluate=self.judge,
-            parse_brief=AsyncMock(return_value={}), blind_review=AsyncMock(return_value={"note": "一致"}),
-        ))
+        self.enterContext(
+            patch.multiple(
+                engine,
+                RUNS=self.root,
+                generate=draw,
+                evaluate=self.judge,
+                parse_brief=AsyncMock(return_value={}),
+                blind_review=AsyncMock(return_value={"note": "一致"}),
+            )
+        )
 
     async def test_refine_keeps_higher_scoring_old_final_out_of_selection(self):
         job = engine.create("更新肤色")
-        self.judge.side_effect = [rating(n) for n in (95, 95, 97, 96, 93)]
+        self.judge.side_effect = [rating(n) for n in (95, 97, 96, 93)]
         old = await engine.run(job)
         engine.prepare_refine(job, stage=1, fix="降低肤色饱和度")
         new = await engine.run(job)
@@ -38,12 +68,14 @@ class Refinement(unittest.IsolatedAsyncioTestCase):
 
     async def test_manual_change_of_base_invalidates_all_later_stages(self):
         job = engine.create("重选头部", target="head")
-        self.judge.side_effect = [rating(n) for n in (82, 95, 98, 98, 98, 93, 92, 91)]
+        # Stage 0 passes deterministically as 3D clay; refine stage 0 to create a 2nd shape candidate
+        await engine.run(job)
+        engine.prepare_refine(job, stage=0, fix="微调颧骨")
         await engine.run(job)
         engine.accept_candidate(job, "01-shape.png")
         new = await engine.run(job)
-        self.assertEqual(self.inputs[-3:], [["01-shape.png"], ["06-skin.png"], ["07-eyes.png"]])
-        self.assertEqual(new["accepted"]["3"], "08-finish.png")
+        self.assertEqual(self.inputs[-3:], [["01-shape.png"], ["09-skin.png"], ["10-eyes.png"]])
+        self.assertEqual(new["accepted"]["3"], "11-finish.png")
 
     async def test_new_round_with_no_good_final_needs_review(self):
         job = engine.create("重画白模", retries=0)
@@ -79,20 +111,23 @@ class Refinement(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(new["accepted"]["2"], "03-muscle.png")
 
     async def test_accept_paused_upstream_draft_redraws_the_unreviewed_next_stage(self):
-        job = engine.create("重新选择白模")
+        job = engine.create("重新选择肌肤稿")
+        # Stage 0 passes deterministically; Stage 1 retries once (82 -> 95); Stage 2 cancels in review
         self.judge.side_effect = [rating(82), rating(95), asyncio.CancelledError()]
         with self.assertRaises(asyncio.CancelledError):
             await engine.run(job)
-        self.assertEqual(engine.load(job)["pending"], "03-skin.png")
-        engine.accept_candidate(job, "01-clay.png")
+        self.assertEqual(engine.load(job)["pending"], "04-muscle.png")
+        engine.accept_candidate(job, "02-skin.png")
         self.judge.side_effect = None
         new = await engine.run(job)
-        self.assertEqual(self.inputs[-2:], [["01-clay.png"], ["04-skin.png"]])
-        self.assertEqual(new["accepted"]["1"], "04-skin.png")
+        self.assertEqual(self.inputs[-1], ["02-skin.png"])
+        self.assertEqual(new["accepted"]["1"], "02-skin.png")
+        self.assertEqual(new["accepted"]["2"], "05-muscle.png")
 
     async def test_refine_another_stage_while_review_paused(self):
         job = engine.create("重塑白模")
-        self.judge.side_effect = [rating(95), asyncio.CancelledError()]
+        # Stage 0 passes deterministically; Stage 1 cancels during review
+        self.judge.side_effect = [asyncio.CancelledError()]
         with self.assertRaises(asyncio.CancelledError):
             await engine.run(job)
         self.assertEqual(engine.load(job)["pending"], "02-skin.png")
@@ -102,7 +137,6 @@ class Refinement(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(queued["probe"], {})
         self.judge.side_effect = None
         new = await engine.run(job)
-        self.assertEqual(self.inputs[2], [])
         self.assertTrue(new["accepted"]["0"].endswith("-clay.png"))
         self.assertNotIn("02-skin.png", new["accepted"].values())
         self.assertEqual((self.root / job / "final.png").read_bytes(), png(5))

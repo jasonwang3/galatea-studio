@@ -94,9 +94,41 @@ build_time_vars = {
         dest.parent.mkdir(parents=True,exist_ok=True)
         shutil.copyfile(src,dest)
     (RUNTIME / "scripts").mkdir(exist_ok=True)
-    shutil.copy2(ROOT / "scripts/static_detail.html", RUNTIME / "scripts/static_detail.html")
-    for name in ("static_reflection.py", "static_research.py", "static_kernel.py", "static_disputes.py", "static_joint.py", "static_registration.py", "static_detail.py", "static_finals.py", "static_review.py", "static_relief.py", "face_shape.py", "face_fit.py", "portrait_look.py", "identity_review.py", "node_knowledge.py", "limb_director.py","repair_diagnosis.py", "material_fit.py", "motion_vision.py", "anatomy_store.py","anatomy_atlas.py", "sculpt_agents.py", "prompt_archive.py", "anatomy_review.py","recognition.py","mesh_audit.py","mesh_repair.py","neck_join.py","biomechanics.py","rigging.py","desktop.py", "sculta_model.py", "model_flow.py", "agents.py", "artist.py", "bridge.py", "engine.py",
-                 "limb_registration.py", "body_skin.py", "profile_contour.py", "region_evidence.py", "shape_contribution.py", "clay_relief.py", "clay_study.py", "orbit_patch.py", "medial_lid.py", "cranial_fit.py", "brow_relief.py", "brow_profile.py", "facial_planes.py", "draft_contact.py", "ear_relief.py", "canthus_fit.py", "lid_turn.py", "leg_sections.py", "body_face.py", "jaw_profile.py", "facial_frame.py", "lid_registration.py", "cranial_vault.py", "sheet_landmarks.py", "lid_intent.py", "drawing_plan.py", "sheet_guard.py", "sheet_arbitration.py", "chin_fit.py", "agent_settings.py", "acp_options.py", "workflow_state.py", "proportion.py", "spec.py", "styles.json", "stages.json", "presets.json", "LICENSE"):
+    shutil.copy2(ROOT / "scripts/blender_render_clay.py", RUNTIME / "scripts/blender_render_clay.py")
+    for name in (
+        "acp_options.py",
+        "agent_settings.py",
+        "agents.py",
+        "anatomy_atlas.py",
+        "anatomy_store.py",
+        "artist.py",
+        "biomechanics.py",
+        "blender_rig.py",
+        "bridge.py",
+        "desktop.py",
+        "engine.py",
+        "limb_director.py",
+        "material_fit.py",
+        "mesh_audit.py",
+        "mesh_repair.py",
+        "model3d.py",
+        "motion_vision.py",
+        "neck_join.py",
+        "node_knowledge.py",
+        "prompt_archive.py",
+        "proportion.py",
+        "recognition.py",
+        "repair_diagnosis.py",
+        "rigging.py",
+        "sculta_model.py",
+        "spec.py",
+        "static_relief.py",
+        "workflow_state.py",
+        "styles.json",
+        "stages.json",
+        "presets.json",
+        "LICENSE",
+    ):
         shutil.copy2(ROOT / name, RUNTIME / name)
     stages = json.loads((ROOT / "stages.json").read_text())
     for preset in json.loads((ROOT / "presets.json").read_text()):

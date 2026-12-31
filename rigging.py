@@ -337,6 +337,8 @@ def build(raw, spread=1.0):
     out = {
         k: doc[k] for k in ("asset", "materials", "images", "textures", "nodes", "scenes", "scene", "meshes")
     }
+    if "samplers" in doc:
+        out["samplers"] = doc["samplers"]
     if "extras" in doc:
         out["extras"] = doc["extras"]
     out["accessors"], out["bufferViews"] = [], []
@@ -1219,7 +1221,8 @@ def export_pose(raw, rig, state):
             raise ValueError("关节角度无效")
     if controls["locks"] not in ("", "L", "R", "LR"):
         raise ValueError("锁脚选项无效")
-    options = {"locks": controls["locks"], "params": rig["motion"]["params"]}
+    motion_params = (rig.get("motion") or {}).get("params") or {"hip": 0.17, "knee": 0.18}
+    options = {"locks": controls["locks"], "params": motion_params}
     for key in ("muscle", "collision", "tissue", "cloth"):
         if type(controls[key]) is not bool:
             raise ValueError("姿势选项无效")

@@ -2,48 +2,38 @@
 name: galatea-character-studio
 description: >-
   Generate anime character orthographic 3-view turnarounds (front A-pose,
-  40-degree three-quarter, 90-degree right profile) in a selectable style
-  (2.5D figure, Japanese anime toon, Korean semi-real, Chinese gacha toon, or a
-  user-saved custom style) with per-character face/eye/brow/nose/lip/body
-  traits, progressive white clay -> skin -> muscle stages, measured and blind
-  multi-agent review, anti-lookalike checks across characters, and
-  height-aligned front/3-4/side PNG slices for Blender or 3D modeling. Use when
-  the user asks to design or generate a character turnaround sheet, 2.5D
-  white/clay base model, full-body skin/muscle reference, head 3-view, or
-  orthographic blueprints for 3D character modeling.
+  40-degree three-quarter, 90-degree right profile) AND textured 17-bone rigged
+  3D `.glb` models via a 3D-first parametric pipeline (Blender 5.3 + Sculta
+  unified 3D clay base -> AI style painting -> orthographic multi-view texture
+  baking & Y-up skeleton binding) in selectable styles (2.5D figure, Japanese
+  anime toon, Korean semi-real, Chinese gacha toon, or custom). Use when the
+  user asks to design or generate a character turnaround sheet, 2.5D/3D white
+  clay base model, full-body + head reference sheets, or a textured & rigged 3D
+  `.glb` character model.
 ---
 
 # Galatea Studio (`galatea-character-studio`)
 
-## Overview
+## Overview (v12 · 3D-First Parametric Clay + AI Automated Workflow)
 
-A LangGraph workflow in which each role runs in its own isolated Codex session with only the tools it needs:
+Galatea Studio builds characters from **one unified 3D parametric human mesh** first (`blender_rig.py`), eliminating 2D parallax drift and multi-view anatomical contradictions before AI painting begins:
 
-| Node | Role | Tools |
+| Stage / Node | Role | Mechanism |
 | --- | --- | --- |
-| `parse` | 设定解析员: reads the brief into gender / age / traits the user left on `auto` | none |
-| `draw` | 画师: generates or edits the sheet | `image_gen` only |
-| `measure` | 测量工具 (code): three-view alignment, edge contact, percent-height grid | — |
-| `review` | 审图总监 scores against the spec + 盲审员 describes the image without seeing the brief | none |
-| `diversity` | 差异审查员: compares bone structure with same-batch / same-style characters | none |
-| `decide` | 调度 (code): gates, retries, best-candidate selection | — |
+| `parse` | 设定解析员 | Extracts explicit gender, age, and facial/body traits from free-text brief; resolves anti-lookalike parametric spec (`spec.py`) |
+| `draw` (Stage 0) | Blender 5.3 同源 3D 素体引擎 | Generates one watertight 3D character mesh (`rig_base.glb`) and renders pixel-aligned `0° / 40° / 90°` orthographic white clay sheets for both `body` (`1536×1024`) and `head` (`1536×768`) |
+| `draw` (Stages ≥ 1) | AI 画师 + 正交配准 | Paints style, skin, iris, brows/lashes, and muscle shading onto the locked 3D clay silhouette (`image_gen`), then registers panels back onto exact 3D orthographic camera coordinates (`register_to_rig`) |
+| `measure` & `review` | 测量工具 + 审图总监 + 盲审员 | Verifies 3-view alignment, style rendering family (`soft3d` / `cel` / `semireal`), and paired body-head colour/style coherence |
+| `model3d` | 正交贴图烘焙与 17 骨骼绑定 | Projects finished `body` + `head` sheets onto `rig_base.glb`, reconstructs quad topology, and binds 17 Y-up identity-quaternion joints (`galatea-v12.glb`) with live posing & `.obj` quad export |
 
-Pipelines: `--target body` (default) `白模 → 肌肤与五官 → 肌肉体态`; `--target head` `骨相 → 肌肤 → 虹膜 → 眉睫`.
-Custom sheets start from the brief. For `--demo --target head`, each stage uses the corresponding full-body final as an identity reference for an independently drawn head sheet.
-
-## Studio knowledge
-
-See [the studio library](knowledge/README.md) for anatomy, bones, muscles, facial actions, stylization, animation, sculpture and texturing. Select the relevant notes by stage and region using `node_knowledge.py`. Keep blind review limited to general structural facts. Verify actual section versions in the Agent log.
-
-## Sculta model handoff
-
-The desktop queues a 3D job when a paired head and body are accepted. To explicitly rebuild a matching pair use `GALATEA_DATA_DIR="$HOME/Library/Application Support/studio.galatea.desktop" .venv/bin/python cli.py --model BODY_ID HEAD_ID --json`. Standard studio A-pose body and head sheets are registered automatically. Sculta creates a static textured GLB with an inferred back. Local checks include manifold geometry, component contact, self-intersections, garment coverage and three silhouette projections. The online judge reviews rendered GLB views against both source sheets. Static model review automatically requests up to five repairs by default. The 3D repair limit can be set from zero to eight, independently of the sheet budget. Stop when no new safe adjustment is available. On a matching pair, v10 can reuse the last locally verified fit, then runs all checks again. Check the final review before reporting success. Failed attempts do not replace an approved model. Older v1 exports have local checks only.
-
-For v11 the independent 角色还原度 reviewer can veto the overall judge. Compare the current colour sheet, its own approved bone stage when available, the actual head render, enlarged eyes and aligned front, oblique and profile pairs. Inspect all five identity criteria and each view's evidence. Require the same 85 average, 75 minimum per item, confirmed identity and no blocking finding. A new mesh must pass both 抬膝 and 半蹲, including their visual rounds. Reuse verified numeric parameters only. Keep previous accepted files intact and report a refusal or interruption accurately.
+Pipelines:
+- `--paired`: End-to-end automated `全身三阶段 → 头部四阶段 → 贴图烘焙与 17 骨骼绑定 galatea-v12.glb`
+- `--target body`: `全身2.5D白模 → 全身肌肤与五官 → 肌肉体态刻画`
+- `--target head`: `骨相与五官 → 肌肤与唇色 → 虹膜与视线 → 眉睫与神态`
 
 ## Preflight & Agent CLI Execution
 
-1. **Check environment, Codex login and per-role models**:
+1. **Check environment (Codex login, ACP, Blender 5.3 & Sculta)**:
    ```bash
    .venv/bin/python cli.py --check --json
    ```
@@ -51,21 +41,23 @@ For v11 the independent 角色还原度 reviewer can veto the overall judge. Com
    ```bash
    .venv/bin/python cli.py --list-styles
    ```
-3. **Generate a character + Blender slices** (unspecified traits are drawn randomly while avoiding recent characters):
+3. **Full End-to-End Automated Character + 17-Bone Rigged 3D `.glb` (`--paired`)**:
    ```bash
    .venv/bin/python cli.py \
-     --name "星汐" --target body --style kr_semireal \
+     --paired --slices --json \
+     --name "星汐" --style kr_semireal \
      --gender female --age 24 --heads 9 \
      --trait eye_shape=tareme --trait brow=flat --trait body_type=balanced \
-     --slices --json \
      --prompt "24 岁星海领航员，冷静寡言。冰蓝色眼睛，冷白肤色，浅灰粉嘴唇。"
    ```
-4. **Refine a specific stage in place**:
+4. **Rebuild 3D `.glb` from an existing completed body + head pair**:
+   ```bash
+   .venv/bin/python cli.py --model <BODY_ID> <HEAD_ID>
+   ```
+5. **Refine a specific stage in place**:
    ```bash
    .venv/bin/python cli.py --resume <RUN_ID> --stage 2 --fix "加深锁骨窝与腹部浅沟" --slices --json
    ```
-
-Optional: point roles at different models with `GALATEA_JUDGE_MODEL`, `GALATEA_ARTIST_MODEL`, `GALATEA_PLANNER_MODEL` (and `*_EFFORT`).
 
 ## Additional References
 

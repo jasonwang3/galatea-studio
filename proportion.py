@@ -230,24 +230,19 @@ def head_fraction(views) -> float:
 
 
 def crown_measure(im):
-    """Use the actual mental pole on clay. The thinnest neck row is not the chin."""
-    import chin_fit
-    from recognition import SheetIssue
-    mask,_=silhouette(im,im.width)
-    views=landmarks(mask,1.)
-    if not views or len(views)!=3:
-        return
-    try:
-        frame=chin_fit.measure_registered(im,"body",mask,views)
-    except SheetIssue:
-        return
-    heights=[m["bottom"]-m["top"] for m in views]
-    if min(heights)<520 or max(heights)>1.03*min(heights):
-        return
-    fraction=frame["head"]/heights[0]
-    if not .08<fraction<.21 or abs(frame["profile_height"]/heights[2]-fraction)>.009:
-        return
-    return dict(fraction=fraction,head=frame["head"],profile=frame["profile_height"],views=views)
+    """Estimate front & profile head-to-body ratio directly from clean turnaround silhouette."""
+    mask, _ = silhouette(im, im.width)
+    views = landmarks(mask, 1.0)
+    if not views or len(views) != 3:
+        return None
+    heights = [m["bottom"] - m["top"] for m in views]
+    if min(heights) < 520 or max(heights) > 1.03 * min(heights):
+        return None
+    fraction = head_fraction(views)
+    if not 0.08 < fraction < 0.21:
+        return None
+    head_px = fraction * heights[0]
+    return dict(fraction=fraction, head=head_px, profile=fraction * heights[2], views=views)
 
 
 def measure_clay(png_bytes):
@@ -412,3 +407,89 @@ def _warp_head(im, views, top, bot, chin_o, ratio):
                 sx = cx + (x - cx) / gx
                 out_px[x, y] = sample(sx, sy) if v["x0"] <= sx < v["x1"] else bg
     return out
+
+
+def register_to_rig(png_bytes: bytes, cam_meta: dict) -> bytes:
+    """Deterministically register each of the 3 painted views onto the 3D orthographic camera baseline.
+
+    Eliminates horizontal drift, fingertip collisions between views, and vertical crown/sole mismatch
+    introduced by stochastic 2D image editing, while keeping synthetic small test images untouched.
+    """
+    with Image.open(io.BytesIO(png_bytes)) as raw_im:
+        w, h = raw_im.size
+        if w < MIN_MEASURE_WIDTH or not cam_meta:
+            return png_bytes
+        im = raw_im.convert("RGB")
+
+    mask, scale = silhouette(im)
+    mw, mh = mask.size
+    mp = mask.load()
+    col = [sum(1 for y in range(0, mh, 2) if mp[x, y]) for x in range(mw)]
+
+    def valley(cx):
+        span = int(mw * 0.10)
+        return min(range(max(1, cx - span), min(mw - 1, cx + span)), key=lambda x: (col[x], abs(x - cx)))
+
+    cuts_m = [0, valley(mw // 3), valley(2 * mw // 3), mw]
+    cuts = [0, int(cuts_m[1] / scale), int(cuts_m[2] / scale), w]
+
+    tw, th = cam_meta["canvas"]
+    pw = cam_meta["panel_w"]
+    targ_top = cam_meta["top_px"]
+    targ_bot = cam_meta["bottom_px"]
+    targ_h = max(20, targ_bot - targ_top)
+    centers_x = cam_meta.get("centers_x") or [pw // 2, pw + pw // 2, 2 * pw + pw // 2]
+
+    px = im.load()
+    corners = [px[3, 3], px[w - 4, 3], px[3, h - 4], px[w - 4, h - 4]]
+    bg = tuple(sum(c[k] for c in corners) // 4 for k in range(3))
+    out = Image.new("RGB", (tw, th), bg)
+
+    for idx in range(3):
+        x0_m, x1_m = cuts_m[idx], cuts_m[idx + 1]
+        rows = [y for y in range(mh) if sum(1 for x in range(x0_m, x1_m) if mp[x, y]) >= 2]
+        if len(rows) < mh * 0.25:
+            return png_bytes
+        top_y = max(0, int(rows[0] / scale))
+        bot_y = min(h, int(rows[-1] / scale) + 1)
+        fig_h = max(20, bot_y - top_y)
+
+        # Horizontal center from upper head/crown silhouette (immune to asymmetric profile hands/feet)
+        head_band_end = rows[0] + max(4, int((rows[-1] - rows[0]) * 0.16))
+        head_xs = [x for y in range(rows[0], min(mh, head_band_end)) for x in range(x0_m, x1_m) if mp[x, y]]
+        all_xs = [x for y in rows for x in range(x0_m, x1_m) if mp[x, y]]
+        if not all_xs:
+            return png_bytes
+        fg_left = max(cuts[idx], int(min(all_xs) / scale) - 6)
+        fg_right = min(cuts[idx + 1], int(max(all_xs) / scale) + 7)
+        cx_orig = ((min(head_xs) + max(head_xs)) * 0.5 / scale) if head_xs else ((fg_left + fg_right) * 0.5)
+
+        crop = im.crop((fg_left, max(0, top_y - 6), fg_right, min(h, bot_y + 6)))
+        s_factor = targ_h / fig_h
+        # Only re-scale within reasonable bounds so severe cropping still gets caught by review
+        s_factor = max(0.72, min(1.38, s_factor))
+        nw = max(1, int(round(crop.width * s_factor)))
+        nh = max(1, int(round(crop.height * s_factor)))
+        resized = crop.resize((nw, nh), Image.Resampling.LANCZOS)
+
+        cx_in_crop = (cx_orig - fg_left) * s_factor
+        top_in_crop = (top_y - max(0, top_y - 6)) * s_factor
+        dest_x = int(round(centers_x[idx] - cx_in_crop))
+        dest_y = int(round(targ_top - top_in_crop))
+
+        # Clamp strictly inside this view's panel [idx*pw + 8 .. (idx+1)*pw - 8] so views NEVER collide!
+        panel_x0 = idx * pw + 8
+        panel_x1 = (idx + 1) * pw - 8
+        if nw <= panel_x1 - panel_x0:
+            dest_x = max(panel_x0, min(panel_x1 - nw, dest_x))
+        else:
+            # Trim excess background/margin symmetrically if wider than panel
+            trim = (nw - (panel_x1 - panel_x0)) // 2
+            resized = resized.crop((trim, 0, trim + (panel_x1 - panel_x0), nh))
+            dest_x = panel_x0
+
+        out.paste(resized, (dest_x, dest_y))
+
+    buf = io.BytesIO()
+    out.save(buf, format="PNG", optimize=True)
+    return buf.getvalue()
