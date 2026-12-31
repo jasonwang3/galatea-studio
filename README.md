@@ -1,8 +1,9 @@
 # Galatea Studio · 伽拉忒亚
 
 > **From Ivory Clay to Living Form.**  
-> 渐进式 2.5D / 3D 二次元角色正交三视图创世工坊 —— **白模塑骨 → 肌肤赋色 → 流线肌理**。
+> **v2.0.0 · 真·3D 参数化素体先行 + AI 自动角色三视图与 17 骨骼绑定 GLB 创世工坊** —— **Blender 5.3 同源白模塑骨 → AI 肌肤赋色与正交配准 → 四边面贴图烘焙与 17 骨骼绑定**。
 
+[![Version: 2.0.0](https://img.shields.io/badge/Version-2.0.0-c96442.svg)](pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2b5b48.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab.svg)](pyproject.toml)
 [![Workflow: LangGraph](https://img.shields.io/badge/Workflow-LangGraph-1d3630.svg)](engine.py)

@@ -1,7 +1,7 @@
 [project]
 name = "galatea-studio"
-version = "1.0.0"
-description = "Progressive 2.5D/3D anime character turnaround studio (Clay -> Skin -> Muscle) powered by LangGraph & Codex ACP"
+version = "2.0.0"
+description = "3D-First parametric anime character turnaround & 17-bone rigged GLB studio powered by Blender 5.3, Sculta, LangGraph & Codex ACP"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11,<3.14"

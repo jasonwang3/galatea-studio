@@ -1,9 +1,9 @@
 {
   "name": "galatea-studio",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "license": "MIT",
-  "description": "Galatea Studio desktop client and local ACP bridge",
+  "description": "Galatea Studio v2.0.0 · 3D-First anime character turnaround & 17-bone rigged GLB desktop studio",
   "dependencies": {
     "@agentclientprotocol/codex-acp": "2.17.0"
   },

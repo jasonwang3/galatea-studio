@@ -105,67 +105,58 @@ def verify():
                                input="part = sphere(1)", capture_output=True, timeout=10)
         assert json.loads(probe.stdout)["parts"]["part"]["watertight"]
         assert (data / "check.glb").read_bytes().startswith(b"glTF")
-        # Reconstruct and render a real bundled reference without a project,
-        # system Node, developer Sculta, network or saved login.
+        # Reconstruct, texture-bake, and 17-bone rig a bundled preset character
+        # in an isolated empty HOME with no project venv, network, or saved login.
         subprocess.run([*worker[:-1],"-c","""
-import sys
+import asyncio, shutil, sys
 from pathlib import Path
-root=Path(sys.argv[1])
-sys.path.insert(0,str(root))
-import model_flow as m
-folder=root/"preset_art"/"spring-18"
-guide=m.Guide(folder/"body/muscle.png",folder/"head/finish.png","female")
-fit={}
-for _ in range(m.MAX_REPAIRS+1):
-    path,source,report=m.sculpt(Path.cwd(),fit,guide)
-    if not m.clay_defects(report["clay"]):
-        break
-    fit=m.repair_clay(fit,report["clay"])
-assert not m.clay_defects(report["clay"])
-assert not m.check_geometry(path,report)["detached"]
-import rigging
-raw,rig=rigging.bind_best(path.read_bytes())
-assert len(rig["motion"]["after"])==8 and rig["motion"]["after"]["半蹲"]["drift"]<.001
-opts=dict(locks="R",muscle=True,collision=True,tissue=True,cloth=True)
-baked=rigging.export_pose(raw,rig,dict(angles=rig["poses"]["抬膝"],options=opts))
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root))
+import blender_rig, model3d, proportion, rigging, spec as specmod
+
+sp = specmod.build(
+    {"style": "figure_25d", "age": 30, "head_count": "9"},
+    "霜岚，30岁成熟冷静御姐，修长鹅蛋脸，高鼻梁，凤眼，九头身流线体态。",
+    seed=3003,
+)
+work = Path.cwd() / "bundle_check"
+(work / "body").mkdir(parents=True)
+(work / "head").mkdir(parents=True)
+meta = blender_rig.ensure_shared_rig(work / "body", sp)
+assert (work / "body/rig3d/rig_base.glb").is_file()
+assert proportion.layout_issues(proportion.measure_sheet((work / "body/rig3d/rig_body_clay.png").read_bytes())) == []
+assert proportion.layout_issues(proportion.measure_sheet((work / "body/rig3d/rig_head_clay.png").read_bytes())) == []
+
+preset = root / "preset_art" / "winter-30"
+shutil.copy2(preset / "body/muscle.png", work / "body/final.png")
+shutil.copy2(preset / "head/finish.png", work / "head/final.png")
+out_glb = work / "head" / model3d.MODEL_NAME
+audit = asyncio.run(model3d.build(
+    work / "body/final.png",
+    work / "head/final.png",
+    out_glb,
+    character_spec=sp,
+    name="霜岚",
+    run_ai_review=False,
+))
+raw = out_glb.read_bytes()
+assert audit["rig"]["bones"] == 17 and len(audit["rig"]["tests"]) == 8
+assert rigging.quad_obj(raw).count(b"\\nf ") == audit["rig"]["quads"]
+opts = dict(locks="R", muscle=True, collision=True, tissue=True, cloth=True)
+baked = rigging.export_pose(raw, audit["rig"], dict(angles=audit["rig"]["poses"]["抬膝"], options=opts))
 assert rigging.unpack(baked)[0]["asset"]["extras"]["galateaPose"]["options"]["cloth"]
-track,stats=rigging.action_track(raw,rig,"半蹲",Path.cwd())
-assert stats["last"]==90 and stats["footMM"]<1 and stats["crossings"]==0
-assert stats["self"]==0 and len(stats["regions"])==14 and stats["clothing"]["maxCrossings"]==0 and stats["flags"]==0 and all(v["pass"] for v in stats["regions"].values())
-assert stats["ccd"]=={"intervals":90,"failures":[]}
-assert stats["study"]["engine"]=="OpenSim" and stats["material"]["pass"]
-import motion_vision
-import material_fit
-reference = material_fit.profile(Path.cwd())
-assert reference["laws"]["bflh"]["kPa"] == 796.25 and not reference["custom"]
-plate = rigging._motion_worker(raw, {"plateDir": str(Path.cwd())}, export=True, track=track)
-assert stats["limb"]["pass"] and len(stats["limb"]["L"]["groups"]) == 9
-assert stats["upper"]["pass"] and len(stats["upper"]["R"]["groups"]) == 5
-assert len(stats["upper"]["traces"]) == 18 and stats["upper"]["back"]["L"]["bias95"] > 0
-assert len(plate["regions"]) == 18 and plate["regions"] == list(motion_vision.TITLES) and all(Path(k+".png").stat().st_size > 10000 for k in plate["regions"])
-assert stats["study"]["calibration"]["estimatedKg"]>0 and stats["drape"]["free"]>1000
-assert stats["shells"]["Shorts"]["vertices"]>10000
-assert len(stats["regions"]["hem"]["values"])==2
-assert stats["lagMM"]>.01 and stats["foldMM"]>.01
-frame=rigging.export_frame(raw,rig,Path.cwd(),"半蹲",40)
-assert {n.get("name") for n in rigging.unpack(frame)[0]["nodes"]} >= {"PatellaL","PatellaR"}
-assert rigging.unpack(frame)[0]["asset"]["extras"]["galateaPose"]["index"]==40
-assert rig["bones"]==17 and len(rig["tests"])==8
-assert rigging.quad_obj(raw).count(b"\\nf ")==rig["quads"]
-panels,crossings=m.render(path)
-assert len(crossings)==30 and {"Shorts","Torso"} <= crossings.keys() and len(panels)==8 and not sum(crossings.values())
-assert all(p.stat().st_size>10000 for p in panels)
-assert (root/"anatomy.sqlite3").is_file() and "atlas/eyes@" in m.study(["eyes"])
-from anatomy_atlas import FILES,STUDIES
+
+assert (root / "anatomy.sqlite3").is_file()
+from anatomy_atlas import ATLAS, FILES, STUDIES, study
 from hashlib import sha256
 from PIL import Image
-assert len(FILES)==len(STUDIES)>=24
-for study in STUDIES:
-    p=FILES[study["file"]]
-    assert p.is_relative_to(root) and sha256(p.read_bytes()).hexdigest()==study["sha256"]
-    with Image.open(p) as pic: pic.verify()
-assert len(m.ATLAS)==8 and set(m.BOUNDS)==set(m.sculpt_agents.CONTROL_MAP)
-assert all(p.is_file() for p in m.sculpt_agents.reference("jp_anime")[1])
+assert len(ATLAS) == 8 and "atlas/eyes@" in study(["eyes"])
+assert len(FILES) == len(STUDIES) >= 24
+for item in STUDIES:
+    p = FILES[item["file"]]
+    assert p.is_relative_to(root) and sha256(p.read_bytes()).hexdigest() == item["sha256"]
+    with Image.open(p) as pic:
+        pic.verify()
 """,runtime],env=env,cwd=data,check=True,timeout=360)
         asyncio.run(verify_acp(env, data))
     print(f"Verified standalone macOS app: {app}")

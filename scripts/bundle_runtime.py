@@ -60,7 +60,12 @@ build_time_vars = {
         shutil.rmtree(packages / "bin")
 
     # Ship the independent CLI, not a link into the developer's HOME.
-    sculta = os.environ.get("SCULTA_BIN") or shutil.which("sculta")
+    local_sculta = Path.home() / ".local/bin/sculta"
+    sculta = (
+        os.environ.get("SCULTA_BIN")
+        or shutil.which("sculta")
+        or (str(local_sculta) if local_sculta.is_file() else None)
+    )
     if not sculta or sha256(Path(sculta).read_bytes()).hexdigest() != (
         "948c5125fcdc3b8473f246f49e9f5b563396d56e692bfddc27ec218aa2c3c556"
     ):
