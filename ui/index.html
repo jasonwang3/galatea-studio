@@ -1,0 +1,596 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Galatea Studio · 伽拉忒亚角色工坊</title>
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/workflow.css" />
+    <link rel="stylesheet" href="/panels.css" />
+    <script defer src="/characters.js"></script>
+    <script defer src="/workflow.js"></script>
+    <script defer src="/agent-panel.js"></script>
+    <script defer src="/viewer.bundle.js"></script>
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header data-tauri-drag-region>
+      <div class="brand">
+        <svg width="34" height="34" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+          <rect width="40" height="40" rx="11" fill="#1d3630" />
+          <path
+            d="M20 5.5Q22 18 33.5 19.5Q22 21.5 20 34.5Q18 21.5 6.5 19.5Q18 18 20 5.5Z"
+            fill="#d4f294"
+          />
+          <circle cx="29.5" cy="9.5" r="2.2" fill="#d4f294" />
+        </svg>
+        <strong>Galatea Studio</strong>
+      </div>
+      <nav class="main-nav" aria-label="工作区">
+        <button type="button" id="showDraft" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 4 4 4M4 20l5-1L21 7a2.8 2.8 0 0 0-4-4L5 15Z"/></svg>
+          角色创作
+        </button>
+        <button type="button" id="showHistory" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v12H3zM6 3h6l2 2h5"/></svg>
+          创作记录
+        </button>
+      </nav>
+      <nav class="workspace-tools" aria-label="工作台">
+        <button type="button" id="queueButton" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/></svg>
+          <span id="queueCount">任务队列</span>
+        </button>
+        <button type="button" id="openKnowledge">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q9 3 2 4v15q7-1 10 2 3-3 10-2V4q-7-1-10 2v15"/></svg>知识库</button>
+        <button type="button" id="agentButton" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>
+          Agent 配置
+        </button>
+        <button type="button" class="connection" id="checkLink" title="点击重新检测本机 Codex 登录状态">
+          <i></i><span id="link">检测本机 Codex…</span>
+        </button>
+      </nav>
+    </header>
+
+    <main id="workspace">
+      <aside id="library" hidden>
+        <div class="library-heading">
+          <h1>创作记录</h1>
+          <button type="button" id="createAnother">＋ 新建角色</button>
+        </div>
+        <input type="search" id="historySearch" aria-label="搜索角色名" placeholder="搜索角色名" />
+        <div id="historyFilter" role="group" aria-label="按进度筛选">
+          <button type="button" data-filter="all" aria-pressed="true">全部</button>
+          <button type="button" data-filter="active" aria-pressed="false">进行中</button>
+          <button type="button" data-filter="attention" aria-pressed="false">待处理</button>
+          <button type="button" data-filter="done" aria-pressed="false">已完成</button>
+        </div>
+        <div id="history"></div>
+        <p id="historyEmpty" hidden>没有匹配的角色</p>
+      </aside>
+      <aside id="composer">
+        <form id="form">
+          <div class="editor" id="editor">
+            <div class="preset-heading">
+              <h1>角色设定</h1>
+              <button type="button" class="text-btn" id="newCharacter">空白新建</button>
+            </div>
+            <div id="presets" role="group" aria-label="角色预设"></div>
+            <div id="personal" hidden>
+              <select id="myPresets" aria-label="我的预设"></select>
+              <button type="button" id="forget" class="text-btn danger-ghost" hidden>删除预设</button>
+            </div>
+            <div class="preset-meta">
+              <span id="draftState" aria-live="polite"></span>
+              <button type="button" class="text-btn" id="resetPreset" hidden>恢复预设</button>
+              <button type="button" class="text-btn" id="savePreset">另存为预设</button>
+            </div>
+
+            <div class="identity">
+              <label for="name">角色名
+                <input id="name" maxlength="42" required placeholder="角色名" />
+              </label>
+              <label for="gender">
+                性别
+                <select id="gender">
+                  <option value="auto">自动</option>
+                  <option value="female">女</option>
+                  <option value="male">男</option>
+                </select>
+              </label>
+              <label for="age">
+                年龄
+                <input id="age" type="number" min="18" max="80" placeholder="自动" />
+              </label>
+            </div>
+            <div id="charFields">
+              <div class="appearance">
+                <label for="styles">画风<select id="styles"></select></label>
+                <label for="heads" id="ratioField">头身比<select id="heads"></select></label>
+              </div>
+            </div>
+            <label for="brief">
+              角色描述
+              <small id="count">0 / 2200</small>
+            </label>
+            <textarea
+              id="brief"
+              rows="3"
+              maxlength="2200"
+              required
+              placeholder="描述身份、性格、瞳色、肤色、唇色与其他细节…"
+            ></textarea>
+
+            <label for="mode">生成方式</label>
+            <select id="mode">
+              <option value="full">分阶段精修</option>
+              <option value="direct">快速成稿</option>
+              <option value="expression">仅换神态</option>
+            </select>
+
+            <div id="source" hidden>
+              <label for="parent">原角色定稿</label>
+              <select id="parent"></select>
+            </div>
+
+            <details id="traitsPanel">
+              <summary id="traitsTitle">五官与体型</summary>
+              <div class="traits-head">
+                <small>未指定的特征由 Agent 补全</small>
+                <button type="button" id="traitsAuto" class="text-btn">全部设为自动</button>
+              </div>
+              <div id="traits" class="trait-grid"></div>
+            </details>
+            <details id="stylePrompt">
+              <summary>风格提示词 <span class="pill tiny" id="styleEdited" hidden>已修改</span></summary>
+              <label for="spRender">渲染质感</label>
+              <textarea id="spRender" rows="4" maxlength="900"></textarea>
+              <label for="spFace">五官画法</label>
+              <textarea id="spFace" rows="5" maxlength="900"></textarea>
+              <label for="spBody" id="bodyPromptLabel">身体画法</label>
+              <textarea id="spBody" rows="2" maxlength="900"></textarea>
+              <label for="spChecks">审图要点（每行一条）</label>
+              <textarea id="spChecks" rows="3"></textarea>
+              <div class="sp-actions">
+                <input id="spName" maxlength="24" placeholder="新风格名称（另存时填写）" aria-label="新风格名称" />
+                <button type="button" id="spSave">另存为我的风格</button>
+                <button type="button" id="spReset">恢复默认</button>
+                <button type="button" id="spDelete" class="danger-ghost" hidden>删除此风格</button>
+              </div>
+              <small>修改只用于当前草稿。另存后可以在画风列表中选择。</small>
+            </details>
+          <details id="settings">
+            <summary>审图与返修设置</summary>
+            <div class="limits">
+              <label for="threshold">
+                目标分数
+                <input
+                  type="number"
+                  id="threshold"
+                  value="90"
+                  min="75"
+                  max="98"
+                  required
+                />
+              </label>
+              <label for="retries">
+                图稿返修
+                <input
+                  type="number"
+                  id="retries"
+                  value="4"
+                  min="0"
+                  max="5"
+                  required
+                />
+              </label>
+              <label for="staticRounds">
+                静态总轮数
+                <input type="number" id="staticRounds" value="4" min="1" max="4" required />
+              </label>
+            </div>
+            <small>
+              成套创作的全身与头部共用图稿返修次数，填 0 可关闭。静态验收独立计数，含初审和几何退回，设为 1 只初审。无明确修法时停止，全部通过自动存为定稿。审图和返修会消耗 Agent 额度。
+            </small>
+          </details>
+
+            <div class="extra-tools">
+              <button type="button" id="sample">查看流程样板</button>
+              <button type="button" id="demo" disabled>批量生成内置预设</button>
+            </div>
+          </div>
+          <div class="submit-area">
+            <div class="target-switch" role="group" aria-label="生成范围">
+              <button type="button" data-target="pair">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg>
+                完整角色
+              </button>
+              <button type="button" data-target="body">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4" r="2"/><path d="M5 9l7-1 7 1m-9-1v6l-2 8m6-14v6l2 8m-6-8h4"/></svg>
+                仅全身
+              </button>
+              <button type="button" data-target="head">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9a7 7 0 0 1 14 0v4c0 4-5 8-7 8s-7-4-7-8zM8 11h1m6 0h1m-6 5q2 1 4 0"/></svg>
+                仅头部
+              </button>
+            </div>
+            <small id="hint"></small>
+            <button class="go" id="go" type="submit" disabled>
+              <span id="goText">生成完整角色</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+            </button>
+          </div>
+        </form>
+      </aside>
+
+      <section class="work">
+        <div class="top" id="previewTop">
+          <div class="heading-group">
+            <div class="title-row">
+              <h2 id="title">原型参考</h2>
+              <span class="pill" id="badgeTarget">全身素体</span>
+              <span class="pill subtle" id="badgeMode">三阶段</span>
+              <span class="pill status" id="badgeStatus">参考预览</span>
+            </div>
+          </div>
+          <div id="pairProgress" hidden>
+            <span id="pairStatus" role="status"></span>
+          </div>
+          <select id="headVersion" aria-label="头部版本" hidden></select>
+          <button type="button" id="staticDetail" hidden>静态精修</button>
+          <button type="button" id="showModel" hidden>
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round" aria-hidden="true">
+              <path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>
+            </svg><span id="modelLabel">3D 模型</span>
+          </button>
+          <button type="button" id="pauseTask" hidden>暂停绘制</button>
+        </div>
+
+        <section id="sheetIssue" class="task-issue" aria-labelledby="sheetIssueTitle" hidden>
+          <div>
+            <strong id="sheetIssueTitle"></strong>
+            <p id="sheetIssueHint"></p>
+            <details id="sheetReason" hidden>
+              <summary>查看原因</summary>
+              <p id="sheetError"></p>
+            </details>
+          </div>
+          <button type="button" id="chooseDraft" hidden>查看候选</button>
+          <button type="button" id="control" class="primary-sm" hidden></button>
+        </section>
+        <section id="modelIssue" aria-labelledby="modelIssueTitle" hidden>
+          <div class="model-issue-row">
+            <button type="button" id="modelWhy" aria-expanded="false" aria-controls="modelExplanation">
+              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/><path d="M12 7.5v5m0 4v-.5"/>
+              </svg>
+              <span class="model-issue-copy">
+                <strong id="modelIssueTitle"></strong>
+                <span id="modelIssueHint"></span>
+              </span>
+              <span class="model-disclosure"><span id="modelWhyLabel">查看原因</span>
+                <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+              </span>
+            </button>
+            <button type="button" id="retryModel" class="primary-sm">
+              <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.5 7M3 5v6h6"/></svg>
+              <span id="retryModelLabel">重试 3D 建模</span>
+            </button>
+          </div>
+          <div id="modelExplanation" hidden>
+            <p id="modelCause"></p>
+            <div id="modelRounds" aria-live="polite"></div>
+          </div>
+          <p id="modelRetryError" role="alert" hidden></p>
+        </section>
+        <p id="previewNote"></p>
+        <section id="flow" aria-label="制作流程">
+          <div class="flow-head">
+            <div class="flow-views" role="group" aria-label="流程视图">
+              <button type="button" id="sheetFlow" aria-pressed="true">图稿流程</button>
+              <button type="button" id="modelFlow" aria-pressed="false">3D 流程</button>
+            </div>
+            <span id="flowStage"></span>
+            <strong id="flowStatus" role="status"></strong>
+            <button type="button" id="flowToggle" aria-expanded="true" aria-controls="flowBody" title="收起流程图" aria-label="收起流程图">
+              <span id="flowToggleLabel">收起</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg>
+            </button>
+          </div>
+          <div id="flowBody">
+            <div class="graph-scroll"><div id="graph" role="group" aria-label="选择节点查看详情"></div></div>
+            <div id="flowDetail" hidden></div>
+          </div>
+        </section>
+        <div class="art-tools" id="artTools">
+          <h3 id="artTitle">图稿预览</h3>
+          <div id="recordViews" role="group" aria-label="查看角色图稿" hidden>
+            <button type="button" data-target="body">全身三视图</button>
+            <button type="button" data-target="head">头部特写</button>
+          </div>
+          <div class="actions">
+            <button type="button" id="compareBtn" hidden title="对比上一阶段底图">对比底图</button>
+            <button type="button" id="rulerBtn" title="显示或隐藏三视图水平正交对齐标尺">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zM7 6v5m5-5v3m5-3v5"/></svg>标尺
+            </button>
+            <button type="button" id="openRefine" hidden>精修图稿</button>
+            <button type="button" id="download">
+              <span>保存原图</span>
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path
+                  d="M8 2.5V10.5M8 10.5L4.75 7.25M8 10.5L11.25 7.25M3 13.25H13"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+            <div class="more-tools">
+              <button type="button" id="moreTools" aria-controls="artMenu" aria-expanded="false">
+                更多<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div id="artMenu" hidden>
+                <button type="button" id="slices" hidden>保存三视切片</button>
+                <button type="button" id="reuse" hidden>复制为草稿</button>
+                <button type="button" id="removeRun" class="danger-ghost" hidden>删除</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="viewport-wrap" id="viewportWrap" data-target="body">
+          <div id="emptyPreview" hidden>填写角色设定后点击生成，三视图将显示在这里。</div>
+          <button type="button" id="view" title="点击放大查看原图">
+            <img id="pic" alt="角色三视图" />
+            <span id="compareTag" hidden>当前显示：底图基准</span>
+            <span id="zoom" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path
+                  d="M10 2.5H13.5V6M6 13.5H2.5V10M13.5 2.5L9.5 6.5M2.5 13.5L6.5 9.5"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </span>
+          </button>
+          <span id="previewContext" hidden></span>
+          <button type="button" id="followDraft" hidden>跟随最新图稿</button>
+          <div class="rulers" id="rulers" hidden aria-hidden="true"></div>
+        </div>
+
+        <div class="timeline" id="timeline" role="tablist" aria-label="制作阶段"></div>
+
+        <div id="refinePanel" class="refine-box" hidden>
+          <label for="refineInput" id="refineLabel">输入本阶段微调指令（将在当前底图上原位精修）</label>
+          <div class="refine-row">
+            <input
+              id="refineInput"
+              maxlength="900"
+              placeholder="例如：加强锁骨窝与腹外斜肌马甲线转折；或去掉正侧面鼻梁外的远眼睫毛…"
+            />
+            <button type="button" class="primary-sm" id="submitRefine">执行精修</button>
+            <button type="button" id="cancelRefine">取消</button>
+          </div>
+        </div>
+
+        <div id="review" aria-live="polite"></div>
+
+      </section>
+    </main>
+
+    <dialog class="studio-panel" id="staticDialog" aria-labelledby="staticTitle">
+      <div class="panel-head">
+        <h2 id="staticTitle">静态精修</h2><button type="button" id="staticClose">关闭</button>
+      </div>
+      <div class="static-content">
+        <p>核对整体、角色还原度、脸型与八个解剖专项。各评分专项均分至少 85，单项至少 75，且无阻断问题。</p>
+        <p>使用已配置的审图与修模 Agent，消耗额度。通过后自动保存并使用新定稿，旧版可切换。没有明确修法时提前停止，不启动绑定和动作。</p>
+        <strong id="staticStatus" role="status"></strong>
+        <div id="staticHistory"></div>
+        <label for="batchRounds">本批总轮数（含初审）</label>
+        <select id="batchRounds"><option value="1">1 轮</option><option value="2">2 轮</option><option value="3">3 轮</option><option value="4" selected>4 轮</option></select>
+        <button type="button" class="primary-sm" id="staticStart" disabled>精修并正式验收</button>
+      </div>
+    </dialog>
+    <dialog class="studio-panel" id="queueDialog" aria-labelledby="queueTitle">
+      <div class="panel-head">
+        <h2 id="queueTitle">任务队列</h2>
+        <button type="button" id="queueClose">关闭</button>
+      </div>
+      <div id="queueList"></div>
+    </dialog>
+
+    <dialog class="studio-panel" id="agentDialog" aria-labelledby="agentTitle">
+      <div class="panel-head">
+        <h2 id="agentTitle">Agent 配置</h2>
+        <button type="button" id="agentClose">取消</button>
+      </div>
+      <div class="panel-body">
+        <p>选择本机 Agent 后，工坊会通过 ACP 读取可用模型及对应的推理强度。</p>
+        <div id="roleTable"></div>
+        <div class="agent-subhead">
+          <h3>本机 Agent</h3>
+          <button type="button" class="text-btn" id="reloadAgents">重新扫描</button>
+          <button type="button" id="addProvider" aria-expanded="false" aria-controls="registration">添加 Agent</button>
+        </div>
+        <div id="registration" hidden>
+          <p>选择一个已在本机完成登录、支持 ACP v1 标准输入输出的程序。它会以你的系统权限运行，并收到所分配角色的提示词和图片。</p>
+          <div class="register-row">
+            <label>显示名称<input id="providerName" maxlength="32" placeholder="例如 本地审图"></label>
+            <label>启动参数（可选）<input id="providerArgs" maxlength="512" placeholder="例如 --acp"></label>
+            <button type="button" id="pickProvider">选择程序并添加…</button>
+          </div>
+          <small>请勿填写密钥。添加后保存在本机，分配角色并保存后才会用于创作。</small>
+        </div>
+        <div id="providerList"></div>
+        <small>连接时会启动本机程序，不发送角色内容。未提供选项时沿用程序设置。画师需能返回 PNG 图片。</small>
+        <details class="agent-files">
+          <summary>查看本机注册表路径</summary>
+          <p id="registryPath"></p>
+          <small>手动编辑后请重新扫描。移除已分配的程序前，请先改派相关角色并保存。</small>
+        </details>
+      </div>
+      <div class="panel-foot">
+        <span id="agentMessage" role="status"></span>
+        <button type="button" id="saveAgents" class="primary-sm">保存分配</button>
+      </div>
+    </dialog>
+
+    <dialog id="prompts" aria-labelledby="promptsTitle">
+      <div class="model-toolbar">
+        <h2 id="promptsTitle">Agent 记录</h2>
+        <button id="promptsClose" type="button">关闭</button>
+      </div>
+      <div class="trace-controls">
+        <button type="button" id="showCalls">调用记录</button>
+        <button type="button" id="showLessons">学科知识</button>
+        <button type="button" id="showAtlas">解剖参考</button>
+        <select id="subjectFilter" aria-label="按学科筛选" hidden></select>
+        <input type="search" aria-label="搜索当前列表" id="promptsSearch" placeholder="搜索节点、提示词或回复">
+      </div>
+      <div class="trace-view">
+        <div id="promptsList" aria-label="条目列表"></div>
+        <div id="promptsContent"></div>
+      </div>
+    </dialog>
+
+    <dialog id="modelDialog" aria-labelledby="modelTitle">
+      <div class="model-toolbar">
+        <h2 id="modelTitle">3D 模型</h2>
+        <div class="model-actions">
+          <select id="modelVersion" aria-label="3D 定稿版本" title="切换后设为默认定稿" hidden></select>
+          <button type="button" id="modelPrompts">Agent 记录</button>
+          <button type="button" id="modelBuild">重新建模</button>
+          <button type="button" id="poseToggle" aria-pressed="false" hidden>摆姿势</button>
+          <button type="button" id="quadSave" hidden title="导出静止姿态的四边面几何，不含骨骼">四边面 OBJ</button>
+          <button type="button" id="modelSave" title="导出原始绑定姿态，临时摆姿不写入文件">原始 GLB</button>
+          <button type="button" id="modelClose">关闭</button>
+        </div>
+      </div>
+      <div id="modelStage">
+        <canvas id="modelCanvas" tabindex="0" aria-label="三维模型，拖动或按方向键旋转，滚轮缩放"></canvas>
+        <div id="modelTools">
+          <div role="group" aria-label="取景">
+            <button type="button" id="fullFigure">全身</button>
+            <button type="button" id="portrait">头部</button>
+            <button type="button" id="orbitView">眼部</button>
+            <button type="button" id="pinnaView">耳部</button>
+          </div>
+          <div role="group" aria-label="观察角度">
+            <button type="button" id="modelFront">正面</button>
+            <button type="button" id="modelSide">侧面</button>
+            <button type="button" id="modelBack">背面</button>
+          </div>
+          <button type="button" id="modelSpin" aria-pressed="false">自动旋转</button>
+          <button type="button" id="modelClay" aria-pressed="false">白模</button>
+          <button type="button" id="modelReset">复位</button>
+        </div>
+        <aside id="posePanel" aria-label="姿势编辑" hidden>
+          <div class="poseRow"><strong>连续动作</strong><button id="clipExit" hidden>返回摆姿</button></div>
+          <div class="poseRow">
+            <input id="patternFile" type="file" accept=".json,application/json" hidden>
+            <button id="patternLoad">载入裁片 JSON</button>
+            <button id="patternReset" hidden>恢复默认</button>
+          </div>
+          <small id="patternStatus" role="status"></small>
+          <div class="poseRow clipChoices">
+            <button id="clipLift" aria-pressed="false">▶ 抬膝</button>
+            <button id="clipSquat" aria-pressed="false">▶ 半蹲</button>
+          </div>
+          <small id="clipStatus" role="status"></small>
+          <div id="clipControls" hidden>
+            <div class="poseRow"><span id="clipIndex"></span><output id="clipTime"></output></div>
+            <input id="clipSeek" type="range" min="0" max="90" value="0" step="1" aria-label="动作帧">
+            <div class="poseRow clipChoices">
+              <button id="clipBack">上一帧</button><button id="clipPlay">播放</button><button id="clipNext">下一帧</button>
+            </div>
+            <div class="poseRow">
+              <label for="clipSpeed">速度</label>
+              <select id="clipSpeed"><option value=".25">0.25 ×</option><option value=".5">0.5 ×</option><option value="1">1 ×</option><option value="1.5">1.5 ×</option></select>
+              <button id="clipLoop" aria-pressed="true">循环</button>
+            </div>
+            <section id="visualReview" aria-label="多角度 AI 造型审核"></section>
+            <details id="motionReview" open>
+              <summary id="reviewTitle"></summary>
+              <small>保持阶段 · 修正前 → 修正后（° / mm）</small>
+              <div id="regionReport"></div>
+              <small id="repairNote"></small>
+            </details>
+            <div class="poseReadout"><b>当前帧检查</b><output id="clipStats"></output></div>
+            <small>拖动进度条可暂停检查。动作使用自动锁脚、软组织和布料模拟。</small>
+          </div>
+          <div id="stillEditor">
+          <div class="poseRow"><strong>姿势预设</strong><button id="poseReset">还原姿势</button></div>
+          <div id="poseLibrary"></div>
+          <div class="poseRow"><label for="footLock">IK 锁脚</label>
+            <select id="footLock"><option value="auto">自动</option><option value="LR">双脚</option><option value="L">左脚</option><option value="R">右脚</option><option value="">关闭</option></select>
+          </div>
+          <div class="poseRow">
+            <button id="poseMuscle" aria-pressed="true">肌肉补偿</button>
+            <button id="poseCollision" aria-pressed="true" title="修正脚底穿地和双腿近距离碰撞">自动避碰</button>
+            <button id="poseRaw" aria-pressed="false" title="暂时关闭全部修正，保留请求角度">看原始</button>
+          </div>
+          <div class="poseRow poseSim">
+            <button id="poseTissue" aria-pressed="true" title="模拟腿部弹性与体积保持">软组织</button>
+            <button id="poseCloth" aria-pressed="true" title="模拟短裤拉伸、弯曲和身体接触">短裤布料</button>
+          </div>
+          <output id="poseContact"></output>
+          <output id="posePhysics" title="相对模拟前的最大位移"></output>
+          <div class="poseRow"><label for="jointSelect">关节</label><button id="jointFocus">聚焦关节</button></div>
+          <select id="jointSelect"></select>
+          <div id="jointSliders"></div>
+          <div class="poseRow">
+            <button id="poseMirror" aria-pressed="false" title="同步左右肢体的手动调节">左右联动</button>
+            <button id="poseBones" aria-pressed="false">骨架</button>
+          </div>
+          <div class="poseReadout">
+            <div class="poseRow"><b>局部形变</b><button id="poseStrain" aria-pressed="false">标记异常</button></div>
+            <output id="poseResult" aria-live="polite"></output>
+            <small>边长相对初始值 · <span>橙色 &gt;150%</span> · <em>蓝色 &lt;60%</em></small>
+          </div>
+          </div>
+          <button id="poseSave" title="保留骨骼和材质，以画面中的形状重新绑定">导出当前姿势 GLB</button>
+          <small>当前姿势将作为新绑定姿势保存，保留骨骼与权重。</small>
+        </aside>
+        <span id="modelAngle"></span>
+        <div id="modelNotice" role="status"></div>
+      </div>
+      <div class="model-foot">
+        <details id="modelAudit">
+          <summary id="modelChecks"></summary>
+          <div id="modelReport"></div>
+        </details>
+        <span>拖动旋转 · 滚轮缩放 · 按住 Shift 拖动平移</span>
+      </div>
+    </dialog>
+
+    <dialog id="lightbox">
+      <div class="dialog-bar">
+        <span id="dialogCaption"></span>
+        <div>
+          <button type="button" id="dialogRuler">对齐标尺</button>
+          <button type="button" id="close">
+            <span>关闭</span>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path
+                d="M4 4L12 12M12 4L4 12"
+                stroke="currentColor"
+                stroke-width="1.65"
+                stroke-linecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="dialog-stage">
+        <img id="big" alt="三视图原图" />
+        <div class="rulers" id="bigRulers" hidden aria-hidden="true"></div>
+      </div>
+    </dialog>
+
+    <div id="toast" role="alert" hidden></div>
+  </body>
+</html>

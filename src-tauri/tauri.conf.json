@@ -1,0 +1,37 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Galatea Studio",
+  "version": "1.0.0",
+  "identifier": "studio.galatea.desktop",
+  "build": {
+    "frontendDist": "../ui",
+    "beforeBuildCommand": "python3 scripts/bundle_runtime.py"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{
+      "title": "Galatea Studio · 伽拉忒亚角色工坊",
+      "titleBarStyle": "Overlay",
+      "hiddenTitle": true,
+      "trafficLightPosition": { "x": 18, "y": 23 },
+      "width": 1380, "height": 900,
+      "minWidth": 1000, "minHeight": 660,
+      "center": true, "dragDropEnabled": false
+    }],
+    "security": {
+      "capabilities": [{
+        "identifier": "main-titlebar",
+        "windows": ["main"],
+        "permissions": ["core:window:allow-start-dragging", "core:window:allow-internal-toggle-maximize"]
+      }],
+      "csp": "default-src 'self'; connect-src 'self' ipc: blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: artwork:; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "resources": ["runtime/"],
+    "macOS": { "minimumSystemVersion": "13.0" },
+    "icon": ["icons/icon.png", "icons/icon.icns"]
+  }
+}

@@ -1,14 +1,17 @@
 """Character spec: style library, per-character traits, proportion profile and prompt blocks."""
 
 import json
+import os
 import random
 import re
+import unicodedata
 import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 LIB = json.loads((ROOT / "styles.json").read_text())
-USER_STYLES = ROOT / "user_styles.json"
+DATA_ROOT = Path(os.environ.get("GALATEA_DATA_DIR", ROOT))
+USER_STYLES = DATA_ROOT / "user_styles.json"
 AUTO = "auto"
 TRAIT_KEYS = list(LIB["traits"])
 HEAD_COUNTS = LIB["head_counts"]
@@ -84,6 +87,53 @@ def all_styles() -> dict:
     merged = {k: dict(v, custom=False) for k, v in LIB["styles"].items()}
     merged.update({k: dict(v, custom=True) for k, v in user_styles().items()})
     return merged
+
+
+_RENDER_CUES = {
+    "figure_25d": r"2\.5\s*d|手办(?:感|风|柔光|渲染|质感)?|柔光模型|soft\s*3d|figurine",
+    "jp_anime": r"日(?:系|式|本)\s*(?:动漫|动画|二次元|卡通|赛璐璐|画风|风格)|日漫|三渲二|赛璐璐|\banime\b|cel[- ]?shad(?:ed|ing)",
+    "kr_semireal": r"韩(?:系|式|国)\s*(?:游戏|次世代|画风|风格|半写实)|半写实|semi[- ]?real(?:istic)?",
+    "cn_toon3d": r"国风(?:二游|卡通|渲染|二次元|手游|仙侠)?|中式(?:二游|卡通|二次元)|国产(?:二游|手游|二次元)|chinese\s+(?:gacha|toon)",
+}
+
+
+def prompt_defaults(brief):
+    """Local preview and initial job resolution use identical, explicit cues."""
+    text=unicodedata.normalize("NFKC",brief or "").lower()
+    choices={k:re.escape(unicodedata.normalize("NFKC",s["label"]).lower())
+             for k,s in user_styles().items() if s.get("label")}
+    style=LIB["default_style"]
+    heads="9"
+    named_heads=False
+    cue=""
+    for clause in re.split(r"[，,。；;！!\n、]|改为|改用|换成|而是|但要|只要",text):
+        positive=re.split(r"不要|不用|去掉|排除|避免|拒绝|不采用|不是|而非|非(?=日系|韩系|国风|半写实|手办)|\b(?:no|without|avoid|not)\b",clause)[0]
+        hits=[]
+        for rules,priority in ((choices,3),(_RENDER_CUES,1)):
+            for key,pattern in rules.items():
+                for match in re.finditer(pattern,positive):
+                    # A named rendering family outranks a generic shading technique.
+                    family=bool(re.match(r"国风|国产|中式|中国|韩|日",match.group()))
+                    hits.append((priority+family,len(match.group()),match.start(),key,match.group()))
+        if hits:
+            *_,style,cue=max(hits)
+        ratio=re.search(r"(?<![\d.])(7\.5|8\.5|8|9|七点五|八点五|八|九)\s*(?:头身|heads?\s+tall)",positive)
+        if ratio:
+            named_heads=True
+            value=ratio.group(1)
+            heads={"七点五":"7.5","八点五":"8.5","八":"8","九":"9"}.get(value,value)
+    return dict(style=style,head_count=heads,cue=cue,named_heads=named_heads)
+
+
+def resolve_choices(raw,brief):
+    values=dict(raw or {})
+    if all(values.get(k) and values[k]!=AUTO for k in ("style","head_count")):
+        return values
+    hints=prompt_defaults(brief)
+    for key in ("style","head_count"):
+        if not values.get(key) or values[key]==AUTO:
+            values[key]=hints[key]
+    return values
 
 
 def get_style(style_id: str) -> dict:
@@ -247,7 +297,9 @@ def resolve_traits(requested: dict, gender: str, age, style: dict, seed: int, av
 
 def build(raw: dict | None, brief: str, seed: int, avoid=()) -> dict:
     """Validate the user's request and resolve it into a complete, frozen character spec."""
-    raw = dict(raw or {})
+    requested_heads=(raw or {}).get("head_count")
+    literal=bool(requested_heads and requested_heads!=AUTO or prompt_defaults(brief)["named_heads"])
+    raw = resolve_choices(raw,brief)
     style_id = raw.get("style") or LIB["default_style"]
     style = style_snapshot(style_id, raw.get("style_prompt"))
     gender = raw.get("gender") or AUTO
@@ -291,6 +343,7 @@ def build(raw: dict | None, brief: str, seed: int, avoid=()) -> dict:
         "gender": final_gender,
         "age": final_age,
         "head_count": heads,
+        "head_unit": "crown" if literal else "studio",
         "requested": {"gender": gender, "age": age, "traits": requested},
         "traits": resolved,
         "seed": seed,
@@ -330,13 +383,19 @@ def needs_parser(spec: dict) -> bool:
 
 # ---------- proportion profile & prompt text ----------
 
+HIP_LANDMARK = "正面左右髋关节中心的平均高度"
+HIP_TOLERANCE_PCT = 7
+
 
 def profile(spec: dict) -> dict:
     heads = float(spec["head_count"])
     male = spec["gender"] == "male"
     age = spec["age"]
     body = spec["traits"]["body_type"]
-    comp = 1.10 if male else (1.20 if age <= 20 else 1.17 if age <= 26 else 1.14)
+    # Named head counts measure two lengths on the same unadorned figure.
+    # Preserve older silhouettes and the automatic studio proportion preset.
+    literal=spec.get("head_unit")=="crown"
+    comp = 1. if literal else 1.10 if male else (1.20 if age <= 20 else 1.17 if age <= 26 else 1.14)
     if male:
         whr = {"slender": 0.84, "balanced": 0.80, "athletic": 0.76}.get(body, 0.80)
         shoulder = 2.25 if body == "athletic" else 2.12
@@ -345,12 +404,18 @@ def profile(spec: dict) -> dict:
         shoulder = 1.68 + (0.06 if age > 26 else 0) + (0.06 if body == "athletic" else 0)
     return {
         "heads": heads,
+        "head_unit": "crown" if literal else "studio",
         "bare_head_frac": round(comp / heads, 4),
         "head_gain_pct": round((comp - 1) * 100),
         "leg_ratio": round(0.33 + 0.03 * heads - (0.02 if male else 0), 3),
         "whr": whr,
         "head_to_shoulder": round(shoulder, 2),
     }
+
+
+def hip_target_pct(prof: dict) -> float:
+    """Height on the front-view grid, measured down from the crown."""
+    return round((1 - prof["leg_ratio"]) * 100, 1)
 
 
 def trait_text(spec: dict, key: str) -> str:
@@ -371,35 +436,101 @@ def label_of(key: str, oid: str) -> str:
 
 def summary(spec: dict) -> str:
     sex = "男" if spec["gender"] == "male" else "女"
-    traits = "、".join(label_of(k, spec["traits"][k]) for k in TRAIT_KEYS)
+    traits = "、".join(label_of(k, spec["traits"][k]) for k in TRAIT_KEYS if k in spec["traits"])
     edited = "（已微调）" if spec["style"].get("edited") else ""
     return f"{spec['style']['label']}{edited} · {sex} · {spec['age']} 岁 · {spec['head_count']} 头身 · {traits}"
 
 
-def directive(spec: dict, target: str, render: bool = True) -> str:
+_MUSCLE_DETAIL = re.compile(
+    r"肌肉|肌理量级|马甲线|腹肌|胸肌|三角肌|腹外斜肌|腹部(?:浅沟|中线)|肋弓|锁骨窝"
+)
+
+
+def before_muscle(text: str) -> str:
+    """Keep unrelated clauses in mixed style instructions and reviewer feedback."""
+    if not _MUSCLE_DETAIL.search(text):
+        return text
+    parts = re.split(r"[，,。；;！!\n]+", text)
+    return "，".join(
+        part.strip() for part in parts
+        if part.strip() and not _MUSCLE_DETAIL.search(part)
+    )
+
+
+# Once the character has a resolved skeleton and features, the preset supplies
+# the paint treatment. Its casting suggestions still participate in selection.
+_SURFACE = {
+    "jp_anime": dict(
+        summary="日系动画的分阶硬边明暗与干净描线",
+        face="沿本人眼裂绘制上下睫毛，上睫毛线粗而深，外侧加重，下睫毛稀少。虹膜约占眼裂高度的八成。"
+             "鼻部以点或一道短阴影概括，侧面鼻梁与鼻尖按原有轮廓。唇线简练，颊部可带淡斜线红晕。"),
+    "figure_25d": dict(
+        face="手办的细腻柔光。眼窝以柔和反光表现，鼻部简化为鼻尖高光与淡淡的鼻梁影。"
+             "脸颊光洁，没有法令纹，保留原有颧颌转面和颏底轮廓。",
+        body="按本人的肩颈和四肢比例铺柔光，表面以柔和的渐变和反光表现体积。"),
+    "cn_toon3d": dict(
+        face="虹膜保留多层渐变和形状固定的图形化高光。沿眼睑和眉形描细线。"
+             "鼻部以侧面一道阴影或鼻尖小高光概括，唇线干净。",
+        body="沿既定比例与体块铺色，肌肉以平面化的明暗转折表现。"),
+    "kr_semireal": dict(
+        summary="接近真人的美化五官、细腻透光与水光肌",
+        face="按本人眼睑结构表现眼周层次，眉毛沿眉弓逐根生长。鼻梁与鼻头有水光高光，"
+             "唇色内深外浅，唇峰、额头和下颌随原有骨面转折。",
+        body="锁骨、肩胛、膝盖的转面按真实解剖柔化，皮肤表面保留细微的体积起伏。"),
+}
+
+
+def applied_style(spec, target):
+    """Project untouched built-in fields only. Keep custom text and every check."""
+    frozen=spec["style"]
+    key=frozen.get("id")
+    defaults=LIB["styles"].get(key,{})
+    changes={k:v for k,v in _SURFACE.get(key,{}).items()
+             if frozen.get(k) and frozen[k]==defaults.get(k) and (k!="body" or target=="body")}
+    return dict(frozen,**changes),sorted(changes)
+
+
+def directive(spec: dict, target: str, render: bool = True, *, muscle: bool = True) -> str:
     st = spec["style"]
+    if render:
+        st,applied=applied_style(spec,target)
     sex = "男性" if spec["gender"] == "male" else "女性"
+    face_keys = ["face_shape", "eye_shape", "aegyo", "nose", "lips"]
+    if render:
+        face_keys.append("brow")
     lines = [
-        f"【角色规格】风格：{st['label']}（{st['summary']}）；{sex}，{spec['age']} 岁。",
+        f"【角色规格】{sex}，{spec['age']} 岁。风格：{st['label']}" + (f"（{st['summary']}）" if render else ""),
         "【渲染】" + (st["render"] if render else LIB["common"]["clay_render"] + "（本阶段不使用风格渲染）。"),
-        "【五官画法】" + st["face"],
-        "【本角色五官】"
-        + "；".join(trait_text(spec, k) for k in ("face_shape", "eye_shape", "aegyo", "brow", "nose", "lips"))
-        + "。",
     ]
+    if render:
+        lines.append("【五官画法】" + st["face"])
+        if applied:
+            lines.append("【形体与画法】按本人的骨相、五官、年龄与比例确定三视角形体。已有白模时继承其轮廓和标志点。"
+                         "风格规定材质、线色和明暗，鼻部的简化画法不改变鼻梁高度和侧面投影。")
+    if "bone" in spec["traits"]:
+        lines.append("【骨相】" + trait_text(spec, "bone") + "。三个视角保持同一骨架。")
+    lines.append("【本角色五官】" + "；".join(trait_text(spec, k) for k in face_keys) + "。")
     if target == "body":
         p = profile(spec)
+        if render:
+            body = st["body"] + LIB["common"]["anatomy"] if muscle else before_muscle(st["body"])
+            if body:
+                lines.append("【身体画法】" + body)
         lines += [
-            "【身体画法】" + st["body"] + LIB["common"]["anatomy"],
             f"【体型】{trait_text(spec, 'body_type')}。",
-            f"【比例】按 {spec['head_count']} 头身塑造身体；因为是无发光头，裸颅高度约占全身 {p['bare_head_frac'] * 100:.1f}%"
-            f"（比严格 1/{spec['head_count']} 大约 {p['head_gain_pct']}%，戴上头发后正好是 {spec['head_count']} 头身）；"
-            f"肩宽约为头宽的 {p['head_to_shoulder']:.2f} 倍；从髋关节到脚底的腿长约占全身 {p['leg_ratio'] * 100:.0f}%。",
-            f"【肌理量级】{muscle_text(spec)}。",
+            (f"【比例】从裸颅顶到颏底量一个头高，头顶到脚底为 {spec['head_count']} 个头高。"
+             if p["head_unit"]=="crown" else "【比例】沿用原有风格化头身比例。")
+            + f"裸颅高度约占全身 {p['bare_head_frac'] * 100:.1f}%。"
+            f"肩宽约为头宽的 {p['head_to_shoulder']:.2f} 倍；腿长从{HIP_LANDMARK}量到脚底，约占全身 {p['leg_ratio'] * 100:.1f}%。"
+            f"以头顶为 0%、脚底为 100%，髋关节中心位于 {hip_target_pct(p):.1f}% 处，向下偏差超过 {HIP_TOLERANCE_PCT} 个百分点才判腿短。",
         ]
+        if render and muscle:
+            lines.append(f"【肌理量级】{muscle_text(spec)}。")
     return "\n".join(lines)
 
 
-def judge_checks(spec: dict) -> str:
+def judge_checks(spec: dict, *, muscle: bool = True) -> str:
     items = spec["style"].get("checks") or []
+    if not muscle:
+        items = list(filter(None, map(before_muscle, items)))
     return "；".join(f"{i + 1}) {c}" for i, c in enumerate(items))

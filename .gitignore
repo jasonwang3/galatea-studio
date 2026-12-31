@@ -7,3 +7,11 @@ runs/
 .DS_Store
 .env
 user_styles.json
+agent_providers.json
+agent_settings.json
+
+src-tauri/target/
+src-tauri/gen/
+src-tauri/runtime/
+
+ui/viewer.bundle.js

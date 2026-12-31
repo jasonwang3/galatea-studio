@@ -7,6 +7,7 @@
     "style": "jp_anime",
     "head_count": "9",
     "traits": {
+      "bone": "soft",
       "face_shape": "round",
       "eye_shape": "tareme",
       "aegyo": "light",
@@ -26,6 +27,7 @@
     "style": "cn_toon3d",
     "head_count": "9",
     "traits": {
+      "bone": "angular",
       "face_shape": "heart",
       "eye_shape": "tsurime",
       "aegyo": "none",
@@ -45,6 +47,7 @@
     "style": "kr_semireal",
     "head_count": "9",
     "traits": {
+      "bone": "deep",
       "face_shape": "long",
       "eye_shape": "hooded",
       "aegyo": "light",

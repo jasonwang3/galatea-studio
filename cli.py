@@ -10,9 +10,19 @@ import zipfile
 from pathlib import Path
 
 import spec as specmod
-from artist import DEFAULT_TARGET, PRESETS, target_of
+from artist import DEFAULT_TARGET, PRESETS, preset_body, stages_for, target_of
 from bridge import ACP, ROLES, env, logged_in, role_config
 from engine import RUNS, create, load, persist, prepare_refine, run, slice_turnaround
+
+
+def result_review(job: dict) -> dict:
+    """Match the published image, even when the latest attempt was rejected."""
+    events = job.get("events", [])
+    if job["status"] != "done":
+        return events[-1] if events else {}
+    final_stage = len(stages_for(target_of(job))) - 1
+    filename = job["accepted"].get(str(final_stage))
+    return next((event for event in reversed(events) if event["file"] == filename), {})
 
 
 def export_slices_to_disk(job_id: str) -> dict:
@@ -36,6 +46,13 @@ async def main():
         description="Galatea Studio (伽拉忒亚) · 2.5D/3D 九头身角色三视图生成工坊"
     )
     g = cli.add_mutually_exclusive_group(required=True)
+    g.add_argument("--static-detail", nargs=2, metavar=("BODY_ID","HEAD_ID"),
+                   help="单独精修静态角色，输出局部白模和脸型对照，不绑定或替换定稿")
+    cli.add_argument("--detail-dir", type=Path, help="静态预览的新目录")
+    g.add_argument("--model", nargs=2, metavar=("BODY_ID","HEAD_ID"),
+                   help="用配套的全身和头部定稿重建 GLB，复核几何、三视图和 AI 造型")
+    g.add_argument("--repair-actions", nargs=2, metavar=("BODY_ID","HEAD_ID"),
+                   help="保留已通过的模型，续修并正式验收抬膝和半蹲")
     g.add_argument("--check", action="store_true", help="检查本机 Codex 登录与 ACP 环境就绪状态")
     g.add_argument("--demo", action="store_true", help="批量生成晴芽、绯夏、霜岚三位预设角色")
     g.add_argument("--prompt", help="新角色的美术、骨相与体态描述")
@@ -54,10 +71,10 @@ async def main():
     cli.add_argument("--name", default="自定义")
     cli.add_argument("--threshold", default=90, type=int)
     cli.add_argument("--retries", default=2, type=int)
-    cli.add_argument("--style", default=specmod.LIB["default_style"], help="风格编号，见 --list-styles")
+    cli.add_argument("--style", default="auto", help="按描述识别画风，也可指定 --list-styles 中的编号")
     cli.add_argument("--gender", choices=["auto", "female", "male"], default="auto")
     cli.add_argument("--age", type=int, default=None, help=f"年龄（{specmod.MIN_AGE}~{specmod.MAX_AGE}），缺省时从描述中解析")
-    cli.add_argument("--heads", choices=specmod.HEAD_COUNTS, default="9", help="头身比")
+    cli.add_argument("--heads", choices=["auto",*specmod.HEAD_COUNTS], default="auto", help="头身比，默认按描述识别")
     cli.add_argument(
         "--trait",
         action="append",
@@ -71,6 +88,39 @@ async def main():
 
     if a.json:
         os.environ["GALATEA_JSON_STDERR"] = "1"
+
+    if a.static_detail:
+        from static_detail import preview
+        try:
+            folder = a.detail_dir or Path.cwd() / ("static-" + uuid.uuid4().hex[:10])
+            result = preview(*a.static_detail, folder.resolve())
+            print(json.dumps(result,ensure_ascii=False,indent=2))
+            return 0
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(json.dumps(dict(ok=False,error=str(exc)),ensure_ascii=False))
+            return 1
+
+    if a.repair_actions:
+        from desktop import repair_actions
+        try:
+            results = repair_actions(*a.repair_actions, progress=lambda msg: sys.stderr.write(msg+"\n"))
+            passed = all(v["approved"] for v in results.values())
+            print(json.dumps(dict(ok=passed, actions=results), ensure_ascii=False, indent=2))
+            return 0 if passed else 1
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(json.dumps(dict(ok=False, error=str(exc)), ensure_ascii=False))
+            return 1
+
+    if a.model:
+        from desktop import rebuild_model
+
+        try:
+            path, audit = await rebuild_model(*a.model)
+        except (OSError, ValueError, RuntimeError) as exc:
+            print(json.dumps({"ok":False,"error":str(exc)},ensure_ascii=False))
+            return 1
+        print(json.dumps({"ok":True,"glb":str(path),"review":audit},ensure_ascii=False,indent=2))
+        return 0
 
     if a.list_styles:
         info = {
@@ -143,6 +193,7 @@ async def main():
                     target=a.target,
                     spec=p["character"],
                     batch=batch,
+                    body_identity=preset_body(p["id"]) if a.demo and a.target == "head" and not parent else None,
                 )
             except ValueError as e:
                 raise SystemExit(str(e)) from e
@@ -174,7 +225,7 @@ async def main():
         if r["status"] != "done":
             has_failure = True
         d = Path(r["dir"])
-        last_ev = r["events"][-1] if r.get("events") else {}
+        review = result_review(r)
         item = {
             "id": id,
             "name": r["name"],
@@ -182,8 +233,8 @@ async def main():
             "mode": r["mode"],
             "spec": specmod.summary(r["spec"]),
             "status": r["status"],
-            "score": last_ev.get("score"),
-            "scores": last_ev.get("scores"),
+            "score": review.get("score"),
+            "scores": review.get("scores"),
             "accepted": {k: str(d / v) for k, v in r.get("accepted", {}).items()},
             "final_png": str(d / "final.png") if (d / "final.png").is_file() else None,
             "warnings": r.get("warnings", []),

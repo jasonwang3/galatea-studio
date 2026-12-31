@@ -122,7 +122,9 @@ def draw_grid(png_bytes: bytes, m: dict) -> bytes:
     over = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(over)
     font = _font(max(12, h // 60))
-    top, bot = m["top"], m["bottom"]
+    # The blind observer reads the front view. Other views can be slightly misaligned.
+    front = m["views"][0]
+    top, bot = front["top"], front["bottom"]
     for pct in range(0, 101, 5):
         y = round(top + (bot - top) * pct / 100)
         if pct in (0, 100):
@@ -227,6 +229,95 @@ def head_fraction(views) -> float:
     return max(0.0, (f["neck"] - f["top"]) / max(1, f["bottom"] - f["top"]) - 0.008)
 
 
+def crown_measure(im):
+    """Use the actual mental pole on clay. The thinnest neck row is not the chin."""
+    import chin_fit
+    from recognition import SheetIssue
+    mask,_=silhouette(im,im.width)
+    views=landmarks(mask,1.)
+    if not views or len(views)!=3:
+        return
+    try:
+        frame=chin_fit.measure_registered(im,"body",mask,views)
+    except SheetIssue:
+        return
+    heights=[m["bottom"]-m["top"] for m in views]
+    if min(heights)<520 or max(heights)>1.03*min(heights):
+        return
+    fraction=frame["head"]/heights[0]
+    if not .08<fraction<.21 or abs(frame["profile_height"]/heights[2]-fraction)>.009:
+        return
+    return dict(fraction=fraction,head=frame["head"],profile=frame["profile_height"],views=views)
+
+
+def measure_clay(png_bytes):
+    result=measure_sheet(png_bytes)
+    if result is not None:
+        with Image.open(io.BytesIO(png_bytes)) as im:
+            info=crown_measure(im.convert("RGB"))
+        if info:
+            result.update(head_pct=round(100*info["fraction"],1),head_pixels=info["head"],
+                          head_method="crown-chin",head_count=round(1/info["fraction"],3))
+        else:
+            result["head_method"]="neck-estimate"
+    return result
+
+
+def _scale_clay(im,info,ratio):
+    """Scale each head uniformly. Blend to the trunk below the jaw, pinning soles."""
+    import numpy as np
+    base=np.asarray(im)
+    out=base.copy()
+    for i,mark in enumerate(info["views"]):
+        l,r=mark["x0"],mark["x1"]
+        if not 0<=l<r<=im.width:
+            return
+        cx,top,feet=mark["cx"],mark["top"],mark["bottom"]
+        h=info["profile"] if i==2 else info["head"]
+        rows=np.arange(im.height)
+        offset=rows-top
+        end=feet-top
+        pole=h*ratio
+        # A short Hermite transition joins the uniform head scale to
+        # the vertical body scale with matching first derivatives.
+        t=np.clip((offset-pole)/(.32*pole),0,1)
+        blend=t*t*(3-2*t)
+        body=h+(offset-pole)*(end-h)/(end-pole)
+        sy=np.where(rows>=feet,rows,top+(1-blend)*offset/ratio+blend*body)
+        if np.min(np.diff(sy))<.58 or np.max(np.diff(sy))>1.55:
+            return
+        sx=cx+(np.arange(l,r)-cx)/(ratio+blend[:,None]*(1-ratio))
+        sx=np.clip(sx,l,r-1)
+        sy=np.clip(sy,0,im.height-1)[:,None]
+        j=np.minimum(np.floor(sy).astype(int),im.height-2)
+        k=np.minimum(np.floor(sx).astype(int),r-2)
+        vy=(sy-j)[...,None]
+        vx=(sx-k)[...,None]
+        patch=(1-vy)*((1-vx)*base[j,k]+vx*base[j,k+1])+vy*((1-vx)*base[j+1,k]+vx*base[j+1,k+1])
+        out[:,l:r]=np.rint(patch).astype("uint8")
+    return Image.fromarray(out)
+
+
+def _literal_clay(im,data,target):
+    info=crown_measure(im)
+    if not info:
+        return data
+    ratio=target/info["fraction"]
+    if abs(ratio-1)<.012 or not .75<=ratio<=1.24:
+        return data
+    candidate=_scale_clay(im,info,ratio)
+    if candidate is None or not (check:=crown_measure(candidate)):
+        return data
+    if (abs(check["fraction"]-target)>=min(.003,abs(info["fraction"]-target))
+            or abs(check["profile"]-info["profile"]*ratio)>2
+            or any(abs(a[key]-b[key])>1 for a,b in zip(info["views"],check["views"])
+                   for key in ("top","bottom"))):
+        return data
+    buf=io.BytesIO()
+    candidate.save(buf,format="PNG")
+    return buf.getvalue()
+
+
 def calibrate_body_clay(png_bytes: bytes, prof: dict) -> bytes:
     """Resize the bare head of a white model to the target head fraction, keeping feet and crown in place.
 
@@ -240,6 +331,8 @@ def calibrate_body_clay(png_bytes: bytes, prof: dict) -> bytes:
         if w < 900 or h < 600:
             return png_bytes
         im = raw_im.convert("RGB")
+    if prof.get("head_unit")=="crown":
+        return _literal_clay(im,png_bytes,prof["bare_head_frac"])
     views = landmarks(*silhouette(im))
     if not views:
         return png_bytes

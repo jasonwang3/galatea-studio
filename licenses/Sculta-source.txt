@@ -1,0 +1,5 @@
+Galatea Studio uses the unmodified, separate Sculta CLI v0.4.7 (macOS arm64).
+Source and build instructions: https://github.com/wrong-nebula/sculta/tree/v0.4.7
+Corresponding source archive: https://github.com/wrong-nebula/sculta/archive/refs/tags/v0.4.7.tar.gz
+Binary: https://github.com/wrong-nebula/sculta/releases/tag/v0.4.7
+See Sculta-GPL-3.0.txt for the GNU General Public License.

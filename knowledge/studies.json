@@ -1,0 +1,307 @@
+[
+  {
+    "kind": "艺术解剖",
+    "file": "richer-8.png",
+    "regions": [
+      "eyes",
+      "ears",
+      "contour",
+      "mouth",
+      "nose"
+    ],
+    "name": "颅骨正面与侧面",
+    "caption": "辨认眶口、鼻骨、颧弓和上下颌。耳根在颧弓后方附近，软骨外形需另看耳廓资料。",
+    "credit": "Paul Richer · Anatomie artistique · 1890 · 图版卷扫描页 8 · 公有领域 · Wikimedia Commons",
+    "url": "https://commons.wikimedia.org/wiki/File:Richer_-_Anatomie_artistique,_2_p._8.png",
+    "sha256": "7b86d591e9c7d574647fbbb1b9f8481ce03cb02b01e98df72b66c9de85a40267"
+  },
+  {
+    "kind": "艺术解剖",
+    "file": "richer-9.jpg",
+    "regions": [
+      "contour",
+      "ears"
+    ],
+    "name": "颅底与颅顶",
+    "caption": "从下方看下颌两侧转折及耳道附近骨性标志。不要直接用颅骨边界勾皮肤。",
+    "credit": "Paul Richer · Anatomie artistique · 1890 · 图版卷扫描页 9 · 公有领域 · Wikimedia Commons",
+    "url": "https://commons.wikimedia.org/wiki/File:Richer_-_Anatomie_artistique,_2_p._9.png",
+    "sha256": "27ddc0008c0e64aff8e965ec8aa5139cfa57568d2e5fe66936592c1cdd5165a7"
+  },
+  {
+    "kind": "艺术解剖",
+    "file": "richer-28.png",
+    "regions": [
+      "hands"
+    ],
+    "name": "腕骨与掌指骨",
+    "caption": "从腕骨向远端跟踪五条骨列。比较拇指根与其余四指的分叉位置。",
+    "credit": "Paul Richer · Anatomie artistique · 1890 · 图版卷扫描页 28 · 公有领域 · Wikimedia Commons",
+    "url": "https://commons.wikimedia.org/wiki/File:Richer_-_Anatomie_artistique,_2_p._28.png",
+    "sha256": "eb38ddd56e99ec7f591f48210bf5193b4450bd99a923751f1341832cf82f6a31"
+  },
+  {
+    "kind": "艺术解剖",
+    "file": "richer-38.png",
+    "regions": [
+      "feet"
+    ],
+    "name": "足踝韧带与足底",
+    "caption": "对照内外踝和足底方向，观察中足弓形与跟骨、前足的支撑关系。",
+    "credit": "Paul Richer · Anatomie artistique · 1890 · 图版卷扫描页 38 · 公有领域 · Wikimedia Commons",
+    "url": "https://commons.wikimedia.org/wiki/File:Richer_-_Anatomie_artistique,_2_p._38.png",
+    "sha256": "5efe336460ad921fc0423f28df34c72b38a61136ef99fcec5bc33951c87c9c27"
+  },
+  {
+    "kind": "艺术解剖",
+    "file": "richer-93.png",
+    "regions": [
+      "trunk",
+      "hands"
+    ],
+    "name": "肩峰、上臂与手背的外形",
+    "caption": "从肩头到上臂观察三角肌的包覆及腋后缘，转折在光照下连续，保留肘部骨点。",
+    "credit": "Paul Richer · Anatomie artistique · 1890 · 图版卷扫描页 93 · 公有领域 · Wikimedia Commons",
+    "url": "https://commons.wikimedia.org/wiki/File:Richer_-_Anatomie_artistique,_2_p._93.png",
+    "sha256": "d8676fd214c73748a5cfb6ab21ad1b1aa8cf9b0805400258d232c35b697fc48d"
+  },
+  {
+    "kind": "艺术解剖",
+    "file": "richer-32.jpg",
+    "regions": [
+      "trunk",
+      "hands"
+    ],
+    "name": "肩带与上肢骨链",
+    "caption": "顺锁骨至肩峰再到肱骨头，检查肩宽、肘腕和拇指方向是否协调。",
+    "credit": "Paul Richer · Anatomie artistique · 1890 · 图版卷扫描页 32 · 公有领域 · Wikimedia Commons",
+    "url": "https://commons.wikimedia.org/wiki/File:Richer_-_Anatomie_artistique,_2_p._32.png",
+    "sha256": "501f16d1554682100fbf6f6e39da094e6021ece2d12bedf4b6b4e71714f15d85"
+  },
+  {
+    "kind": "艺术解剖",
+    "file": "richer-42.jpg",
+    "regions": [
+      "feet",
+      "trunk"
+    ],
+    "name": "下肢侧面骨架",
+    "caption": "侧面沿胫骨、距骨至跟骨，再检查趾根和足底支撑面。",
+    "credit": "Paul Richer · Anatomie artistique · 1890 · 图版卷扫描页 42 · 公有领域 · Wikimedia Commons",
+    "url": "https://commons.wikimedia.org/wiki/File:Richer_-_Anatomie_artistique,_2_p._42.png",
+    "sha256": "8e7ddb46e258d7c63903150b4cfa9680d5ecbea38e0fd7bb4f5541e5810ea88c"
+  },
+  {
+    "kind": "艺术解剖",
+    "file": "richer-17.jpg",
+    "regions": [
+      "trunk"
+    ],
+    "name": "肋弓与胸廓",
+    "caption": "对照胸廓上下口，保留前后厚度及下缘向腰腹的缓慢过渡。",
+    "credit": "Paul Richer · Anatomie artistique · 1890 · 图版卷扫描页 17 · 公有领域 · Wikimedia Commons",
+    "url": "https://commons.wikimedia.org/wiki/File:Richer_-_Anatomie_artistique,_2_p._17.png",
+    "sha256": "ad70038873e4d065f8c205d12cbcd3b7b19736be6d7a58be36448770c1cdb0c7"
+  },
+  {
+    "kind": "艺术解剖",
+    "file": "richer-22.jpg",
+    "regions": [
+      "trunk"
+    ],
+    "name": "骨盆前后连接",
+    "caption": "腰胯衣物需包住同一骨盆，进入大腿根后再分叉。",
+    "credit": "Paul Richer · Anatomie artistique · 1890 · 图版卷扫描页 22 · 公有领域 · Wikimedia Commons",
+    "url": "https://commons.wikimedia.org/wiki/File:Richer_-_Anatomie_artistique,_2_p._22.png",
+    "sha256": "eb5b893e796024d1829c57984525e4fe87a2c274cf9293505ca5a1fda10d6239"
+  },
+  {
+    "kind": "艺术解剖",
+    "file": "richer-27.jpg",
+    "regions": [
+      "hands"
+    ],
+    "name": "前臂旋转与腕部",
+    "caption": "区分尺侧和桡侧。先判掌向，再判断拇指在投影里应出现在哪侧。",
+    "credit": "Paul Richer · Anatomie artistique · 1890 · 图版卷扫描页 27 · 公有领域 · Wikimedia Commons",
+    "url": "https://commons.wikimedia.org/wiki/File:Richer_-_Anatomie_artistique,_2_p._27.png",
+    "sha256": "b3dcf53dea4ec12ed7af5ccb972f9880870a6fec5834313d8ea39ff03681d4a3"
+  },
+  {
+    "kind": "艺术解剖",
+    "file": "richer-47.jpg",
+    "regions": [
+      "trunk"
+    ],
+    "name": "颈背与肩胛区",
+    "caption": "检查肩胛内缘至脊柱的宽缓层次，避免把背面刻成平板。",
+    "credit": "Paul Richer · Anatomie artistique · 1890 · 图版卷扫描页 47 · 公有领域 · Wikimedia Commons",
+    "url": "https://commons.wikimedia.org/wiki/File:Richer_-_Anatomie_artistique,_2_p._47.png",
+    "sha256": "93877b581f0705dd3e82ea0d8dcd750b640735958923bd9aba33218ddc140981"
+  },
+  {
+    "kind": "雕塑案例",
+    "file": "cma-1947.188.jpg",
+    "regions": [
+      "eyes",
+      "mouth",
+      "contour"
+    ],
+    "name": "罗马青年肖像",
+    "caption": "看上睑沿眼球转折、下睑如何融入面颊及嘴角收束。忽略鼻部损伤与无瞳表现。",
+    "credit": "The Cleveland Museum of Art · 1947.188 · Portrait Head of a Youth · CC0",
+    "url": "https://www.clevelandart.org/art/1947.188",
+    "sha256": "5af56cd193b5ef113762314fd73e28d257461b58c46790076a6653c4571d3ab8"
+  },
+  {
+    "kind": "雕塑案例",
+    "file": "cma-2023.108.jpg",
+    "regions": [
+      "nose",
+      "ears",
+      "contour",
+      "eyes",
+      "mouth"
+    ],
+    "name": "阿波罗头像",
+    "caption": "比较眉间至鼻背的连续面、耳前转折与颏部收束。头发遮挡处不推断耳窝。",
+    "credit": "The Cleveland Museum of Art · 2023.108 · Head of Apollo · CC0",
+    "url": "https://www.clevelandart.org/art/2023.108",
+    "sha256": "71ec6cd20124862b885d9b5289efc89c68fd166834e866e100bef10ed00a0a1b"
+  },
+  {
+    "kind": "雕塑案例",
+    "file": "cma-1975.5.jpg",
+    "regions": [
+      "trunk",
+      "contour"
+    ],
+    "name": "卡尔波《女士胸像》",
+    "caption": "观察颈根向肩峰的缓坡、头颈转动与两肩高低。衣褶和阴影应与皮肤体块区分。",
+    "credit": "The Cleveland Museum of Art · 1975.5 · Bust of a Lady (possibly Fanny Coleman) · CC0",
+    "url": "https://www.clevelandart.org/art/1975.5",
+    "sha256": "49ff2dff8147ead315d547ffa7c0a4efcfc57b7d0aa273e114ed675cefa1fb24"
+  },
+  {
+    "kind": "雕塑案例",
+    "file": "cma-1956.126.jpg",
+    "regions": [
+      "hands"
+    ],
+    "name": "奈良时期木雕佛手",
+    "caption": "看拇指球、掌面凹凸与指根过渡。手势具有宗教含义，不套用其姿态和比例。",
+    "credit": "The Cleveland Museum of Art · 1956.126 · Hand of Buddha · CC0",
+    "url": "https://www.clevelandart.org/art/1956.126",
+    "sha256": "d2b3092f80cbc674b96b6db91814ad3891f6bc447857f43087478a9868ec7119"
+  },
+  {
+    "kind": "雕塑案例",
+    "file": "cma-2004.30.b.jpg",
+    "regions": [
+      "hands"
+    ],
+    "name": "克利夫兰阿波罗的前臂与左手",
+    "caption": "从手背看屈指的节奏、指节和掌指交界，忽略断口与铜锈。",
+    "credit": "The Cleveland Museum of Art · 2004.30.b · Detached Left Forearm and Hand of the Cleveland Apollo: Apollo Sauroktonos (Lizard-Slayer) or Apollo the Python-Slayer · CC0",
+    "url": "https://www.clevelandart.org/art/2004.30.b",
+    "sha256": "455007ded5c9c805aaf784e771d9b0ffe589502c6ee05578e7c8cb30c3621f46"
+  },
+  {
+    "kind": "雕塑案例",
+    "file": "cma-1974.91.jpg",
+    "regions": [
+      "feet"
+    ],
+    "name": "立佛双足",
+    "caption": "正面比较大趾朝向、趾根嵌入前掌和各趾的长短。石座不可作为足弓参考。",
+    "credit": "The Cleveland Museum of Art · 1974.91 · Feet for Standing Buddha (1973.15) · CC0",
+    "url": "https://www.clevelandart.org/art/1974.91",
+    "sha256": "baf04acf4cfcf4022241301cee483e667d9b3fba331400f9aaae7e810a56d083"
+  },
+  {
+    "kind": "雕塑案例",
+    "file": "cma-1917.372.jpg",
+    "regions": [
+      "feet"
+    ],
+    "name": "罗丹《左足习作》",
+    "caption": "沿脚背追踪前掌至各足趾的连贯体积。忽略断面和青铜反光。",
+    "credit": "The Cleveland Museum of Art · 1917.372 · Model of a Foot (left foot) · CC0",
+    "url": "https://www.clevelandart.org/art/1917.372",
+    "sha256": "36cd3960bdb35ac90af55ce37ab22dad520f0f1111405771d1a7e35eb8fc6f72"
+  },
+  {
+    "kind": "错误案例",
+    "file": "fault-eyes.png",
+    "regions": [
+      "eyes"
+    ],
+    "name": "眼球平板化",
+    "caption": "去掉虹膜后斜侧接近平面。核对弧高和睑缘遮挡，减小 eye_plane，再查上睑是否穿插。",
+    "credit": "工坊自有晴芽白模 · 人为放大参数偏差的实验样本",
+    "url": "",
+    "sha256": "1e40ca5a6f824cb0602da35b0af3b2f6b036dab1020515c5086eb83889f8712b"
+  },
+  {
+    "kind": "错误案例",
+    "file": "fault-ears.png",
+    "regions": [
+      "ears"
+    ],
+    "name": "耳廓缺少内外层次",
+    "caption": "外缘像一整块，耳舟与分叉难辨。先看遮挡，再检查 helix、antihelix、fork、concha，保留耳根连接。",
+    "credit": "工坊自有晴芽白模 · 人为放大参数偏差的实验样本",
+    "url": "",
+    "sha256": "8fc78434e29aa53c8acc710ba497e13b9a715044c164b41dd606c32f12365478"
+  },
+  {
+    "kind": "错误案例",
+    "file": "fault-lower.png",
+    "regions": [
+      "contour",
+      "mouth",
+      "nose"
+    ],
+    "name": "鼻唇与颏部的重复横纹",
+    "caption": "侧面下巴前突，白模鼻下至口周有多重起伏。按本人的侧影校准 chin、nose 和 lips，局部调 softness，保留唇峰。",
+    "credit": "工坊自有晴芽白模 · 人为放大参数偏差的实验样本",
+    "url": "",
+    "sha256": "e184b1320e6af03470419527a83d4434126002f9c6f284ffe3baf47a6af4ab32"
+  },
+  {
+    "kind": "错误案例",
+    "file": "fault-hands.png",
+    "regions": [
+      "hands"
+    ],
+    "name": "拇指根呈拼接状",
+    "caption": "斜视拇指根有独立硬边。先看掌向，再核对 thumb 和 thumb_reach，不能用手指张开度掩盖连接错误。",
+    "credit": "工坊自有晴芽白模 · 旧版网格局部渲染",
+    "url": "",
+    "sha256": "4529f1fe3c097f06a31cacf75dd168346259ed268379bc3c4a683f2d113e5850"
+  },
+  {
+    "kind": "错误案例",
+    "file": "fault-feet.png",
+    "regions": [
+      "feet"
+    ],
+    "name": "中足底面拉平",
+    "caption": "侧面后跟至前掌近直线，趾端像独立小球。核对两处支撑后调 arch，检查趾根搭接。",
+    "credit": "工坊自有晴芽白模 · 旧版网格局部渲染",
+    "url": "",
+    "sha256": "f18112a3bc315d128dfb44b7a9317a1c62bb74146d3c6d4179fc7611d7802377"
+  },
+  {
+    "kind": "错误案例",
+    "file": "fault-trunk.png",
+    "regions": [
+      "trunk"
+    ],
+    "name": "肩臂分界与裤腰竖缝",
+    "caption": "白模肩头像装上去的外壳，裤片在分叉上方出现竖线。检查 shoulder 的肩部融合范围和 seam 的裤缝重拓扑范围，保留腋窝与真实裤腿分叉。",
+    "credit": "工坊自有晴芽白模 · 旧版网格局部渲染",
+    "url": "",
+    "sha256": "a7debe0d91f700431447036ddb04a4b649d6b39914a2440c4b2ed5098f08544f"
+  }
+]

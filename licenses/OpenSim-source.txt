@@ -1,0 +1,8 @@
+OpenSim 4.6 (OpenSim Team), Apache License 2.0
+https://github.com/opensim-org/opensim-core
+https://pypi.org/project/opensim/4.6/
+
+Rajagopal2016.osim (unmodified model, see embedded credits and publication)
+Rajagopal A, Dembia CL, DeMers MS, Delp DD, Hicks JL, Delp SL (2016).
+Full-body musculoskeletal model for muscle-driven simulation of human gait.
+https://github.com/opensim-org/opensim-models/blob/d9b05d470b1a481c222372c85b75772faf8f7792/Models/Rajagopal/Rajagopal2016.osim

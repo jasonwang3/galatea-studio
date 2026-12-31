@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>静态造型对照 · Galatea</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f6f1;color:#203d3b;margin:0;font:15px/1.6 -apple-system,"PingFang SC",sans-serif}main{max-width:1250px;margin:auto;padding:26px 4%}header,nav,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header,.bar{justify-content:space-between}header{margin-bottom:16px}small{font-size:12px;letter-spacing:2px;color:#16786a}h1{font-size:29px;letter-spacing:1px;margin:2px 0}button{font:inherit;cursor:pointer;color:inherit;background:transparent;border:1px solid #c7d4ce;padding:5px 12px;border-radius:7px}button:hover{background:#e0ece4}button[aria-pressed=true]{color:white;background:#12594e;border-color:#12594e}.bar{margin:18px 0 12px}.bar nav{gap:4px}.bar button{font-size:14px}#cards{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;gap:12px}article{border-radius:13px;overflow:hidden;border:1px solid #d3ded7;background:white}h3{font-size:15px;margin:12px 16px}canvas{width:100%;display:block}p{margin:10px 0;color:#546966}#summary{padding:14px 17px;background:#e4efea;border-radius:10px;margin:15px 0}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #d8e1da;text-align:right;padding:6px 8px}td:first-child,th:first-child{text-align:left}td:last-child{color:#10695e}tr[data-mark]{background:#ffe8d5}tbody tr{cursor:pointer}tbody tr:hover{background:#e5eee7}footer{font-size:13px;margin:18px 0;color:#546966} @media(max-width:670px){main{padding:16px}#cards{grid-auto-flow:row;grid-template-columns:1fr 1fr}article:first-child:nth-last-child(3){grid-column:1/-1;width:52%;margin:auto}h3{margin:8px;font-size:13px}button{font-size:13px;padding:5px 8px}td,th{font-size:12px;padding:6px 3px}.bar{gap:12px}}
+</style>
+<main>
+<header><div><small>GALATEA STUDIO　 /　 静态精修</small><h1 id="title"></h1></div><div>局部对照　·　未定稿</div></header>
+<nav id="regions"></nav>
+<div class="bar"><nav id="angles"></nav><nav id="modes"></nav></div>
+<section id="cards"></section>
+<div id="summary"></div>
+<div id="stats"></div>
+<footer>修前与修后使用同一套图稿和起始参数。静态几何和五官测量已完成，尚未进行新一轮 AI 专项审图或动作验收。原定稿已保留。</footer>
+</main>
+<script>
+const info=__DATA__;
+if(info.formal){
+  document.querySelector('header div:last-child').textContent=info.approved?'静态验收通过':'静态验收未通过';
+  document.querySelector('footer').textContent='本轮已核对几何、整体造型、角色还原度、脸型和八个解剖专项。原定稿已保留，未进行动作验收。';
+}
+const labels={head:'脸型',eyes:'眼部',lower:'鼻唇',ears:'耳廓',neck:'颈部与锁骨',shoulder:'肩部',upperarm:'上臂',forearm:'前臂',hands:'手部',thigh:'大腿',knee:'膝部',calf:'小腿',feet:'足部',trunk:'躯干',body:'全身'};
+const views={head:[0,40,90],eyes:[0,47,-83],lower:[0,40,90],ears:[35,87,-115],hands:[0,42,-154],feet:[0,45,-87],trunk:[0,42,180],body:[0,40,90,180]};
+const $=id=>document.getElementById(id);
+$('title').textContent=info.name+' · 静态造型对照';
+let part='head',angle=0,clay=false,mark=null;
+function buttons(id,items,selected,action){
+  $(id).replaceChildren(...items.map(([key,label])=>{
+    const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-pressed',key===selected);
+    b.onclick=()=>{action(key);render()};return b;
+  }))
+}
+const pct=v=>(v*100).toFixed(2)+'%';
+function render(){
+  const head=part==='head',body=part==='body',angles=views[part]||[0,44,142];
+  buttons('regions',Object.entries(labels),part,k=>{part=k;angle=0;mark=null;if(k==='body')clay=false});
+  buttons('angles',angles.map((v,i)=>[i,v===0?'正面':v===180?'背面':v+'°']),angle,i=>{angle=i;mark=null});
+  buttons('modes',body?[]:[[false,'材质'],[true,'白模']],clay,k=>clay=k);
+  $('cards').replaceChildren();
+  const before=info.old[angles[angle]],after=info.new[angles[angle]];
+  for(const key of head?['original','before','after']:['before','after']){
+    const card=document.createElement('article'),title=document.createElement('h3'),canvas=document.createElement('canvas');
+    title.textContent=({original:'头部原稿',before:'修前',after:'精修后'})[key];
+    const img=new Image(),col=angle,white=clay;
+    img.onload=()=>{
+      const ref=key==='original';
+      const w=ref?400:img.width/angles.length,h=ref?456:img.height/(body?1:2);
+      canvas.width=w*2;canvas.height=h*2;
+      const c=canvas.getContext('2d');c.scale(2,2);
+      if(ref){
+        const [cx,y,H,left,right]=info.frames[col],scale=.79*h/H;
+        c.fillStyle='#e4e7e6';c.fillRect(0,0,w,h);
+        c.drawImage(img,left,0,right-left,img.height,w/2+(left-cx)*scale,h*.066-y*scale,(right-left)*scale,img.height*scale);
+      }else c.drawImage(img,col*w,white?h:0,w,h,0,0,w,h);
+      if(head&&mark&&!col){
+        const [t,r,m]=(key==='before'?before:after).rows[mark],y=h*(.066+.79*t),span=(ref?r:m)*h*.79;
+        c.strokeStyle='#087965';c.lineWidth=1.4;c.beginPath();c.moveTo(w/2-span/2,y);c.lineTo(w/2+span/2,y);c.stroke();
+        for(const k of [-1,1])c.fillStyle='#087965',c.fillRect(w/2+k*span/2-2,y-4,4,8);
+      }
+    };
+    img.src=info.files[key==='original'?'original':key+'/'+part];
+    card.append(title,canvas);$('cards').append(card);
+  }
+  $('stats').replaceChildren();
+  if(!head){$('summary').textContent='切换角度查看'+labels[part]+'。'+(body?'全身图用于检查整体比例。':'可切到白模检查表面起伏和连接处。');return}
+  $('summary').textContent=after.metric+'的平均绝对误差从头高的 '+pct(before.mean_abs)+' 变为 '+pct(after.mean_abs)+'。'+(angle?'数值为相对面颊的前缘位移，负数表示向后。':'点击下表任一行，可标出测量位置。');
+  const table=document.createElement('table');
+  table.innerHTML='<thead><tr><th>部位</th><th>原稿</th><th>修前</th><th>精修后</th><th>剩余偏差</th></tr></thead>';
+  const tbody=table.createTBody();
+  for(const [name,[t,r,m]] of Object.entries(after.rows)){
+    const row=tbody.insertRow();for(const item of [name,pct(r),pct(before.rows[name][2]),pct(m),(m>r?'+':'')+pct(m-r)])row.insertCell().textContent=item;
+    if(mark===name)row.dataset.mark='';
+    if(!angle)row.onclick=()=>{mark=mark===name?null:name;render()};
+  }
+  $('stats').append(table);
+}
+render();
+</script>
+</html>
